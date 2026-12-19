@@ -133,8 +133,8 @@ source venv/bin/activate  # Mac/Linux
 pip install -r requirements.txt
 ```
 
-The trained model (`models/saved/ferplus_cnn_model.keras`) is included, so the app and API run
-right away. You only need the dataset to retrain.
+The trained model (`models/saved/ferplus_cnn_model.keras`) is included, so you can go straight
+to **Usage** below. The dataset is only needed to retrain.
 
 ### Retrain (optional)
 1. Download FER-2013 from [Kaggle](https://www.kaggle.com/datasets/deadskull7/fer2013)
