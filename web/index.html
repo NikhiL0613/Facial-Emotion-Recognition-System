@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Facial Emotion Recognition</title>
+<meta name="description" content="A CNN trained on FER+ that recognises 7 emotions, running entirely in your browser.">
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --ink: #1b1b1f; --muted: #62636b; --line: #e3e3df;
+    --accent: #2f5bea; --accent-ink: #ffffff; --bar: #d9e1fb; --good: #1d7a4d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111214; --panel: #1a1b1e; --ink: #ececef; --muted: #9a9ba3; --line: #2b2c31;
+            --accent: #7c9bff; --accent-ink: #0d0e10; --bar: #283252; --good: #5fd39a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 40px 16px 64px; }
+  h1 { font-size: clamp(28px, 5vw, 40px); line-height: 1.15; margin: 0 0 8px; letter-spacing: -0.02em; }
+  h2 { font-size: 20px; margin: 40px 0 12px; }
+  .lede { color: var(--muted); margin: 0 0 24px; max-width: 62ch; }
+  .tag { display: inline-block; font-size: 13px; color: var(--good); margin-bottom: 20px; }
+  .grid { display: grid; grid-template-columns: 1.3fr 1fr; gap: 20px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  .controls { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+  button, label.btn { font: inherit; font-size: 15px; border-radius: 10px; padding: 10px 16px; cursor: pointer;
+                      border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+  button.primary, label.btn { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  button:focus-visible, label.btn:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+  input[type=file] { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .stage { position: relative; background: var(--bg); border-radius: 10px; min-height: 260px;
+           display: grid; place-items: center; overflow: hidden; }
+  .stage canvas { max-width: 100%; height: auto; display: block; }
+  .stage video { display: none; }
+  .placeholder { color: var(--muted); text-align: center; padding: 24px; }
+  .status { font-size: 14px; color: var(--muted); margin-top: 10px; min-height: 1.5em; }
+  .result-top { font-size: 30px; font-weight: 650; text-transform: capitalize; margin: 2px 0 2px; }
+  .result-sub { color: var(--muted); font-size: 14px; margin-bottom: 14px; }
+  .bars { display: grid; gap: 8px; }
+  .bar { display: grid; grid-template-columns: 74px 1fr 52px; align-items: center; gap: 10px; font-size: 14px; }
+  .bar .track { height: 10px; background: var(--bar); border-radius: 99px; overflow: hidden; }
+  .bar .fill { height: 100%; width: 0; background: var(--accent); border-radius: 99px; transition: width .25s ease; }
+  .bar span:last-child { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line); }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.best td { font-weight: 650; }
+  ul.facts { padding-left: 20px; margin: 0; } ul.facts li { margin: 4px 0; }
+  a { color: var(--accent); }
+  footer { margin-top: 40px; color: var(--muted); font-size: 14px; }
+  @media (prefers-reduced-motion: reduce) { .bar .fill { transition: none; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Facial Emotion Recognition</h1>
+  <p class="lede">A convolutional neural network trained on FER+ that recognises seven emotions:
+    angry, disgust, fear, happy, neutral, sad and surprise.</p>
+  <span class="tag">Runs entirely in your browser. Your photo and camera never leave your device.</span>
+
+  <div class="grid">
+    <section class="panel" aria-label="Input">
+      <div class="controls">
+        <label class="btn">Upload a photo<input id="file" type="file" accept="image/*"></label>
+        <button id="cam">Start webcam</button>
+      </div>
+      <div class="stage">
+        <canvas id="view" width="640" height="480" hidden></canvas>
+        <video id="video" playsinline muted></video>
+        <div id="placeholder" class="placeholder">Upload a photo of a face, or start your webcam.</div>
+      </div>
+      <div id="status" class="status" role="status" aria-live="polite">Loading model…</div>
+    </section>
+
+    <section class="panel" aria-label="Prediction">
+      <div class="result-sub">Prediction</div>
+      <div id="top" class="result-top">—</div>
+      <div id="conf" class="result-sub">&nbsp;</div>
+      <div id="bars" class="bars"></div>
+    </section>
+  </div>
+
+  <h2>How it works</h2>
+  <ul class="facts">
+    <li>A face detector finds each face; the face is cropped, converted to greyscale and resized to 48×48 pixels.</li>
+    <li>A 4-block CNN (TensorFlow/Keras, 7.2M parameters) outputs a probability for each emotion.</li>
+    <li>Trained on the FER-2013 images using Microsoft's FER+ labels, where 10 people labelled each image.</li>
+    <li>Here the model runs with ONNX Runtime Web; it gives the same predictions as the original Keras model on all 7,134 test images.</li>
+  </ul>
+
+  <h2>Model comparison</h2>
+  <div class="panel">
+    <table>
+      <thead><tr><th>Model</th><th>Labels</th><th class="num">Test accuracy</th></tr></thead>
+      <tbody>
+        <tr><td>4-block CNN</td><td>FER-2013</td><td class="num">68.14%</td></tr>
+        <tr><td>MobileNetV2 (transfer learning)</td><td>FER-2013</td><td class="num">39.62%</td></tr>
+        <tr><td>ResNet-style CNN</td><td>FER-2013</td><td class="num">23.95%</td></tr>
+        <tr class="best"><td>4-block CNN (this demo)</td><td>FER+</td><td class="num">76.63%</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="lede" style="margin-top:12px">Bigger pretrained networks did worse on tiny 48×48 greyscale faces; cleaner labels helped more than a bigger model.
+    The FER+ result is measured on the FER+ test labels, which are themselves cleaner, so the two label sets are not a perfectly like-for-like comparison.</p>
+
+  <footer>
+    Code: <a href="https://github.com/NikhiL0613/Facial-Emotion-Recognition-System">github.com/NikhiL0613/Facial-Emotion-Recognition-System</a>
+  </footer>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.17.3/dist/ort.min.js"></script>
+<script type="module">
+import { FaceDetector, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+const EMOTIONS = ["angry", "disgust", "fear", "happy", "neutral", "sad", "surprise"];
+const $ = (id) => document.getElementById(id);
+const view = $("view"), ctx = view.getContext("2d"), video = $("video");
+const face48 = Object.assign(document.createElement("canvas"), { width: 48, height: 48 });
+const f48 = face48.getContext("2d", { willReadFrequently: true });
+
+// Bars
+const barEls = EMOTIONS.map((e) => {
+  const row = document.createElement("div");
+  row.className = "bar";
+  row.innerHTML = `<span>${e}</span><div class="track"><div class="fill"></div></div><span>0%</span>`;
+  $("bars").append(row);
+  return { fill: row.querySelector(".fill"), pct: row.querySelector("span:last-child") };
+});
+
+function showScores(p) {
+  if (!p) { $("top").textContent = "—"; $("conf").innerHTML = "&nbsp;"; barEls.forEach(b => { b.fill.style.width = "0"; b.pct.textContent = "0%"; }); return; }
+  const best = p.indexOf(Math.max(...p));
+  $("top").textContent = EMOTIONS[best];
+  $("conf").textContent = `${(p[best] * 100).toFixed(1)}% confidence`;
+  p.forEach((v, i) => { barEls[i].fill.style.width = `${v * 100}%`; barEls[i].pct.textContent = `${(v * 100).toFixed(1)}%`; });
+}
+
+// Models
+ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.17.3/dist/";
+ort.env.wasm.numThreads = 1;
+let session, detector;
+async function load() {
+  const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+  [session, detector] = await Promise.all([
+    ort.InferenceSession.create("model.onnx"),
+    FaceDetector.createFromOptions(vision, {
+      baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite" },
+      runningMode: "IMAGE", minDetectionConfidence: 0.5,
+    }),
+  ]);
+  $("status").textContent = "Ready.";
+}
+
+// Same preprocessing as the Python API: greyscale (PIL "L" weights), resize to 48x48, divide by 255.
+async function classify(source, sx, sy, sw, sh) {
+  f48.drawImage(source, sx, sy, sw, sh, 0, 0, 48, 48);
+  const px = f48.getImageData(0, 0, 48, 48).data;
+  const x = new Float32Array(48 * 48);
+  for (let i = 0; i < x.length; i++) x[i] = (0.299 * px[4 * i] + 0.587 * px[4 * i + 1] + 0.114 * px[4 * i + 2]) / 255;
+  const out = await session.run({ input: new ort.Tensor("float32", x, [1, 48, 48, 1]) });
+  return Array.from(out[session.outputNames[0]].data);
+}
+
+// Square box around the detected face, clamped to the image.
+function squareBox(b, W, H) {
+  const s = Math.min(Math.max(b.width, b.height), W, H);
+  const cx = b.originX + b.width / 2, cy = b.originY + b.height / 2;
+  return { x: Math.max(0, Math.min(W - s, cx - s / 2)), y: Math.max(0, Math.min(H - s, cy - s / 2)), s };
+}
+
+function drawBox(box, label) {
+  const lw = Math.max(2, view.width / 250);
+  ctx.lineWidth = lw; ctx.strokeStyle = "#2f5bea"; ctx.strokeRect(box.x, box.y, box.s, box.s);
+  ctx.font = `600 ${Math.max(14, view.width / 32)}px system-ui, sans-serif`;
+  const tw = ctx.measureText(label).width + 12, th = Math.max(14, view.width / 32) + 10;
+  const ty = box.y > th ? box.y - th : box.y;
+  ctx.fillStyle = "#2f5bea"; ctx.fillRect(box.x - lw / 2, ty, tw, th);
+  ctx.fillStyle = "#fff"; ctx.fillText(label, box.x + 6, ty + th - 8);
+}
+
+// The detector is built for close-up faces. For photos, if the full frame finds nothing,
+// search a 3x3 grid of overlapping half-size windows so small faces (full-body shots) are found too.
+const tile = document.createElement("canvas"), tctx = tile.getContext("2d");
+function findFaces(source, W, H, searchTiles) {
+  let boxes = detector.detect(source).detections.map(d => ({ ...d.boundingBox, score: d.categories[0].score }));
+  if (boxes.length || !searchTiles) return boxes;
+  const tw = W / 2, th = H / 2;
+  for (const fy of [0, 0.25, 0.5]) for (const fx of [0, 0.25, 0.5]) {
+    const x0 = fx * W, y0 = fy * H, scale = Math.min(1, 640 / Math.max(tw, th));
+    tile.width = Math.round(tw * scale); tile.height = Math.round(th * scale);
+    tctx.drawImage(source, x0, y0, tw, th, 0, 0, tile.width, tile.height);
+    for (const d of detector.detect(tile).detections) {
+      const b = d.boundingBox;
+      boxes.push({ originX: x0 + b.originX / scale, originY: y0 + b.originY / scale,
+                   width: b.width / scale, height: b.height / scale, score: d.categories[0].score });
+    }
+  }
+  // Overlapping windows find the same face more than once: keep the highest-scoring box of each cluster.
+  const iou = (a, b) => {
+    const ix = Math.max(0, Math.min(a.originX + a.width, b.originX + b.width) - Math.max(a.originX, b.originX));
+    const iy = Math.max(0, Math.min(a.originY + a.height, b.originY + b.height) - Math.max(a.originY, b.originY));
+    return ix * iy / (a.width * a.height + b.width * b.height - ix * iy);
+  };
+  return boxes.sort((a, b) => b.score - a.score).filter((b, i, all) => all.slice(0, i).every(k => iou(k, b) < 0.3));
+}
+
+// Classify every face in a frame (at most 4); fall back to the whole image if it is already a face crop.
+async function analyse(source, W, H, isPhoto) {
+  const faces = findFaces(source, W, H, isPhoto).slice(0, 4);
+  const allowWholeImage = isPhoto;
+  const results = [];
+  for (const b of faces) {
+    const box = squareBox(b, W, H);
+    results.push({ box, p: await classify(source, box.x, box.y, box.s, box.s) });
+  }
+  if (!results.length && allowWholeImage) {
+    const s = Math.min(W, H);
+    results.push({ box: { x: (W - s) / 2, y: (H - s) / 2, s }, p: await classify(source, (W - s) / 2, (H - s) / 2, s, s), whole: true });
+  }
+  return results;
+}
+
+function render(source, W, H, results) {
+  view.width = W; view.height = H; view.hidden = false; $("placeholder").hidden = true;
+  ctx.drawImage(source, 0, 0, W, H);
+  for (const r of results) if (!r.whole) {
+    const best = r.p.indexOf(Math.max(...r.p));
+    drawBox(r.box, `${EMOTIONS[best]} ${(r.p[best] * 100).toFixed(0)}%`);
+  }
+  showScores(results[0]?.p);
+}
+
+// Upload
+$("file").addEventListener("change", async (ev) => {
+  const file = ev.target.files[0];
+  if (!file || !session) return;
+  stopCam();
+  const img = new Image();
+  img.src = URL.createObjectURL(file);
+  await img.decode();
+  const results = await analyse(img, img.naturalWidth, img.naturalHeight, true);
+  render(img, img.naturalWidth, img.naturalHeight, results);
+  const faces = results.filter(r => !r.whole).length;
+  $("status").textContent = faces ? `${faces} face${faces > 1 ? "s" : ""} found.`
+    : "No face found, so the whole image was used. Best for a close-up of one face.";
+  URL.revokeObjectURL(img.src);
+  ev.target.value = "";
+});
+
+// Webcam
+let stream = null, busy = false, last = 0;
+async function loop(t) {
+  if (!stream) return;
+  if (!busy && t - last > 100 && video.readyState >= 2) {     // ~10 predictions a second
+    busy = true; last = t;
+    const W = video.videoWidth, H = video.videoHeight;
+    const results = await analyse(video, W, H, false);
+    render(video, W, H, results);
+    $("status").textContent = results.length ? "Live." : "Live. No face in view.";
+    busy = false;
+  }
+  requestAnimationFrame(loop);
+}
+function stopCam() {
+  if (!stream) return;
+  stream.getTracks().forEach(t => t.stop()); stream = null;
+  $("cam").textContent = "Start webcam";
+}
+$("cam").addEventListener("click", async () => {
+  if (stream) { stopCam(); $("status").textContent = "Webcam stopped."; return; }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: "user" } });
+    video.srcObject = stream; await video.play();
+    $("cam").textContent = "Stop webcam";
+    requestAnimationFrame(loop);
+  } catch (e) {
+    stream = null;
+    $("status").textContent = "Could not open the webcam. Check the browser's camera permission.";
+  }
+});
+
+$("cam").disabled = true;
+load().then(() => { $("cam").disabled = false; })
+      .catch(e => { $("status").textContent = "Could not load the model: " + e.message; console.error(e); });
+
+window.__emotion = { classify, EMOTIONS };   // used by tests: compare browser scores with Python
+</script>
+</body>
+</html>
