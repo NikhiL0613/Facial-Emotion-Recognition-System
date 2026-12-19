@@ -18,7 +18,7 @@ import streamlit as st
 from PIL import Image, ImageOps
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root, for `src.`
-from src.emotion import EMOTIONS, MODEL_PATH, detect_faces, load_metrics, load_model, predict_face
+from src.emotion import EMOTIONS, MODEL_PATH, detect_faces, load_model, predict_face
 
 MAX_SIDE = 1024  # phone photos are huge; face detection doesn't need more
 REPO_URL = "https://github.com/NikhiL0613/Facial-Emotion-Recognition-System"
@@ -233,16 +233,6 @@ steps = [("Find faces", "OpenCV's Haar cascade locates every face in the photo."
 html('<h2 class="sec">How it works</h2><div class="steps">'
      + "".join(f'<div class="step"><div class="n">0{i}</div><h4>{t}</h4><p>{d}</p></div>'
                for i, (t, d) in enumerate(steps, 1)) + '</div>')
-
-metrics = load_metrics()
-with st.expander("Accuracy per emotion, and where it struggles"):
-    st.markdown("Scores are the model's confidence, not a fact about how someone feels. "
-                "Expressions are ambiguous, and the training faces are small, mostly front-facing web photos, "
-                "so side angles and poor light lower accuracy.")
-    if metrics.get("per_class_accuracy"):
-        acc = sorted(metrics["per_class_accuracy"].items(), key=lambda kv: -kv[1])
-        html(bars((e, a / 100, f"{a:.1f}%") for e, a in acc))
-        st.caption(metrics.get("note") or f"Trained {metrics['trained_on']} for {metrics['epochs_run']} epochs.")
 
 html(f'<div class="foot">Built with TensorFlow, OpenCV and Streamlit &middot; '
      f'<a href="{REPO_URL}" target="_blank">Source on GitHub</a></div>')
