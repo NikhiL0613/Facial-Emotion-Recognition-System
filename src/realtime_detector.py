@@ -12,7 +12,7 @@ from tensorflow.keras.models import load_model
 # ============================================
 # CONFIGURATION
 # ============================================
-MODEL_PATH = "models/saved/ferplus_cnn_model.keras"
+MODEL_PATH = "models/emotion_model.keras"  # FER+ CNN, inference-only copy (in the repo)
 EMOTIONS = ["Angry", "Disgust", "Fear", "Happy", "Neutral", "Sad", "Surprise"]
 
 # Colors for each emotion (BGR format for OpenCV)

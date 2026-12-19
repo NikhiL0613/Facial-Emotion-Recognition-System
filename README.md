@@ -119,8 +119,8 @@ FacialEmotionRecognition/
 
 ```bash
 # Clone the repository
-git clone https://github.com/YOUR_USERNAME/Facial-Emotion-Recognition.git
-cd Facial-Emotion-Recognition
+git clone https://github.com/NikhiL0613/Facial-Emotion-Recognition-System.git
+cd Facial-Emotion-Recognition-System
 
 # Create virtual environment
 python -m venv venv
@@ -131,7 +131,9 @@ source venv/bin/activate  # Mac/Linux
 pip install -r requirements.txt
 ```
 
-### Download Dataset
+The trained model (`models/emotion_model.keras`, the FER+ CNN) is included, so you can go straight to **Usage** below. The dataset is only needed to retrain.
+
+### Download Dataset (only to retrain)
 1. Download FER-2013 from [Kaggle](https://www.kaggle.com/datasets/deadskull7/fer2013)
 2. Place `fer2013.csv` in `data/raw/`
 3. Run the FER+ upgrade script:

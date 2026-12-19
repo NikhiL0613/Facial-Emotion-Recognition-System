@@ -21,11 +21,11 @@ import cv2
 # ============================================
 app = FastAPI(
     title="Facial Emotion Recognition API",
-    description="Upload a face image to detect the emotion. Built with CNN model trained on FER-2013 dataset.",
+    description="Upload a face image to detect the emotion. Built with a CNN trained on FER-2013 images with FER+ labels.",
     version="1.0.0"
 )
 
-MODEL_PATH = "models/saved/ferplus_cnn_model.keras"
+MODEL_PATH = "models/emotion_model.keras"  # FER+ CNN, inference-only copy (in the repo)
 EMOTIONS = ["angry", "disgust", "fear", "happy", "neutral", "sad", "surprise"]
 
 # Load model when API starts
@@ -55,7 +55,7 @@ def home():
     return {
         "status": "running",
         "message": "Facial Emotion Recognition API",
-        "model": "CNN (68.14% accuracy)",
+        "model": "CNN, FER+ labels (76.63% accuracy)",
         "emotions": EMOTIONS,
         "how_to_use": "Send a POST request to /predict with a face image",
         "docs": "Visit /docs for interactive testing",
@@ -205,6 +205,6 @@ def list_emotions():
     return {
         "emotions": EMOTIONS,
         "count": len(EMOTIONS),
-        "model": "CNN trained on FER-2013",
-        "accuracy": "68.14%"
+        "model": "CNN trained on FER+ labels",
+        "accuracy": "76.63%"
     }
