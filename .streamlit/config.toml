@@ -4,3 +4,8 @@ primaryColor = "#111111"
 backgroundColor = "#FBFBFA"
 secondaryBackgroundColor = "#F3F2EF"
 textColor = "#2F3437"
+borderColor = "#EAEAEA"
+baseRadius = "medium"
+
+[client]
+toolbarMode = "minimal"
