@@ -21,7 +21,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root, for `
 from src.emotion import EMOTIONS, MODEL_PATH, detect_faces, load_model, predict_face
 
 MAX_SIDE = 1024  # phone photos are huge; face detection doesn't need more
-REPO_URL = "https://github.com/NikhiL0613/Facial-Emotion-Recognition-System"
 
 COLORS = {  # muted, readable on white
     "angry": "#9F2F2D", "disgust": "#346538", "fear": "#6B4E9B", "happy": "#956400",
@@ -78,8 +77,6 @@ h1, h2, h3, h4 { font-family: var(--serif) !important; font-weight: 500 !importa
 .step .n { font-family: var(--mono); font-size: .75rem; color: var(--muted); }
 .step h4 { font-size: 1.25rem !important; margin: 8px 0 6px; }
 .step p { font-size: .9rem; color: var(--muted); line-height: 1.6; margin: 0; }
-.foot { margin-top: 3.5rem; padding-top: 1.2rem; border-top: 1px solid var(--line); font-size: .85rem; color: var(--muted); }
-.foot a { color: var(--ink); }
 @media (max-width: 760px) { .tiles { grid-template-columns: repeat(2, 1fr); } .steps { grid-template-columns: 1fr; } }
 
 @keyframes grow { from { transform: scaleX(0); } }
@@ -233,6 +230,3 @@ steps = [("Find faces", "OpenCV's Haar cascade locates every face in the photo."
 html('<h2 class="sec">How it works</h2><div class="steps">'
      + "".join(f'<div class="step"><div class="n">0{i}</div><h4>{t}</h4><p>{d}</p></div>'
                for i, (t, d) in enumerate(steps, 1)) + '</div>')
-
-html(f'<div class="foot">Built with TensorFlow, OpenCV and Streamlit &middot; '
-     f'<a href="{REPO_URL}" target="_blank">Source on GitHub</a></div>')
