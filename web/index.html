@@ -46,8 +46,11 @@
 
   /* Ambient light: one soft field that takes the colour of the detected emotion. */
   .ambient { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
-  .ambient span { position: absolute; width: 760px; height: 760px; right: -220px; top: -300px; border-radius: 50%;
-                  background-color: var(--c, #6B6B75); opacity: var(--glow-opacity); filter: blur(120px);
+  /* A radial mask, not filter: blur(120px): a blur that big repaints slowly, worst in Safari. */
+  .ambient span { position: absolute; width: 1000px; height: 1000px; right: -340px; top: -420px;
+                  background-color: var(--c, #6B6B75); opacity: var(--glow-opacity);
+                  -webkit-mask-image: radial-gradient(closest-side, #000, rgba(0, 0, 0, .45) 45%, transparent);
+                  mask-image: radial-gradient(closest-side, #000, rgba(0, 0, 0, .45) 45%, transparent);
                   transition: background-color 700ms ease; }
 
   /* Hero */
@@ -84,9 +87,14 @@
   /* Stage: where the photo or webcam frame appears */
   .stage { position: relative; aspect-ratio: 4 / 3; border-radius: 12px; background: var(--stage);
            border: 1px dashed var(--line-strong); overflow: hidden; display: grid; place-items: center;
-           transition: border-color 150ms ease; }
+           transition: transform 160ms var(--ease-out), border-color 150ms ease, background-color 150ms ease; }
   .stage.empty { cursor: pointer; }
-  .stage.drag { border-color: var(--text); }
+  .stage.empty:active { transform: scale(0.99); }   /* big surface, so a smaller press than buttons */
+  .stage.drag { border-color: var(--text); background-color: color-mix(in srgb, var(--stage), var(--text) 5%); }
+  @media (hover: hover) and (pointer: fine) {
+    .stage.empty:hover { border-color: var(--muted); }
+    .face:hover:not([aria-pressed="true"]) { border-color: var(--line-strong); }
+  }
   .stage.has-media { border-style: solid; border-color: var(--line); cursor: default; }
   .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   .stage video { display: none; }
@@ -95,6 +103,9 @@
   .placeholder p { margin: 0; }
   .ph-title { margin-top: 12px !important; font-size: 17px; font-weight: 500; color: var(--text); letter-spacing: -0.01em; }
   .ph-sub { margin-top: 4px !important; font-size: 14px; }
+  .progress { width: 180px; height: 3px; margin: 18px auto 0; border-radius: 9999px; background: var(--track); overflow: hidden; }
+  .progress span { display: block; height: 100%; background: var(--text); transform-origin: left; transform: scaleX(0);
+                   transition: transform 150ms linear; }
   .meta-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 14px; }
   .status, .timing { font-family: var(--mono); font-size: 12.5px; color: var(--muted); }
   .status { display: inline-flex; align-items: center; gap: 8px; min-height: 1.6em; }
@@ -171,7 +182,7 @@
     .rise { animation: fade 300ms ease both; }
     .status::before { animation: none !important; }
     .fill { transition: none; }
-    .btn, .face { transition-property: background-color, opacity, border-color; }
+    .btn, .face, .stage { transition-property: background-color, opacity, border-color; }
   }
   @media (prefers-reduced-transparency: reduce) { .app { backdrop-filter: none; -webkit-backdrop-filter: none; } }
 </style>
@@ -200,13 +211,16 @@
           <span id="camLabel">Use webcam</span>
         </button>
       </div>
-      <div id="stage" class="stage empty">
+      <div id="stage" class="stage">
         <canvas id="view" hidden></canvas>
         <video id="video" playsinline muted></video>
         <div id="placeholder" class="placeholder">
           <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M173.19,155c-9.92,17.16-26.39,27-45.19,27s-35.27-9.84-45.19-27a6,6,0,0,1,10.38-6c7.840,13.54,20.2,21,34.81,21s27-7.46,34.81-21a6,6,0,1,1,10.38,6ZM230,128A102,102,0,1,1,128,26,102.12,102.12,0,0,1,230,128Zm-12,0a90,90,0,1,0-90,90A90.1,90.1,0,0,0,218,128ZM92,118a10,10,0,1,0-10-10A10,10,0,0,0,92,118Zm72-20a10,10,0,1,0,10,10A10,10,0,0,0,164,98Z"/></svg>
-          <p class="ph-title">Drop a photo here</p>
-          <p class="ph-sub">Or paste one, click to browse, or use your webcam.</p>
+          <div id="phText">
+            <p id="phTitle" class="ph-title">Loading the model</p>
+            <p id="phSub" class="ph-sub">29 MB, then everything runs on your device.</p>
+          </div>
+          <div id="progress" class="progress"><span id="progressFill"></span></div>
         </div>
       </div>
       <div class="meta-row">
@@ -256,6 +270,15 @@ const pct = (v) => `${(v * 100).toFixed(1)}%`;
 
 function setStatus(state, text) { $("status").dataset.state = state; $("status").textContent = text; }
 
+// One-off state changes (a new photo, a picked face, a relabelled button) fade in, with a little
+// movement or blur to bridge the swap. Live webcam frames never call this: they change too often.
+function enter(el, transform = "none", blur = 0) {
+  el.animate(reduceMotion.matches
+    ? [{ opacity: 0 }, { opacity: 1 }]
+    : [{ opacity: 0, transform, filter: `blur(${blur}px)` }, { opacity: 1, transform: "none", filter: "blur(0)" }],
+    { duration: 240, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+}
+
 const barEls = EMOTIONS.map((e) => {
   const row = Object.assign(document.createElement("div"), { className: "bar" });
   row.style.setProperty("--c", COLORS[e]);
@@ -279,10 +302,7 @@ function showScores(p, smooth = false) {
     for (const el of [$("result"), $("glow"), $("seeOut")]) {
       if (e) el.style.setProperty("--c", COLORS[e]); else el.style.removeProperty("--c");
     }
-    if (e) top.animate(reduceMotion.matches
-      ? [{ opacity: 0 }, { opacity: 1 }]
-      : [{ opacity: 0, filter: "blur(4px)", transform: "translateY(6px)" }, { opacity: 1, filter: "blur(0)", transform: "none" }],
-      { duration: 240, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+    if (e && !smooth) enter(top, "translateY(6px)", 4);   // live: swap instantly, it can flip several times a second
   }
   $("conf").textContent = p ? `${pct(p[best])} confidence` : "Upload a photo or start the webcam";
   $("seePct").textContent = p ? `${pct(p[best])} confidence` : "";
@@ -301,14 +321,15 @@ let session, detector;
 async function fetchModel(url) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`model download failed (${res.status})`);
-  const total = +res.headers.get("content-length") || 0;
+  const total = +res.headers.get("content-length") || 28.8e6;   // the file's size, if the server doesn't say
   const reader = res.body.getReader(), chunks = [];
   for (let got = 0; ;) {
     const { done, value } = await reader.read();
     if (done) break;
     chunks.push(value); got += value.length;
-    setStatus("loading", total ? `Loading model… ${Math.min(99, Math.round(got / total * 100))}%`
-                               : `Loading model… ${Math.round(got / 1e6)} MB`);
+    const frac = Math.min(0.99, got / total);
+    setStatus("loading", `Loading model… ${Math.round(frac * 100)}%`);
+    $("progressFill").style.transform = `scaleX(${frac})`;
   }
   return new Uint8Array(await new Blob(chunks).arrayBuffer());
 }
@@ -402,14 +423,16 @@ async function analyse(source, W, H, isPhoto) {
 let results = [], selected = 0, facesKey = "";
 function renderFaces() {
   const faces = results.filter(r => !r.whole);
-  const key = faces.length > 1 ? faces.map(r => argmax(r.p)).join() + "/" + selected : "";
-  if (key === facesKey) return;   // live video: only rebuild when something visible changed
-  facesKey = key;
-  $("faces").innerHTML = !key ? "" : faces.map((r, i) => {
-    const e = EMOTIONS[argmax(r.p)];
-    return `<button class="face" type="button" data-i="${i}" aria-pressed="${i === selected}">` +
-           `<span class="dot" style="--c:${COLORS[e]}"></span>Face ${i + 1} \u00b7 ${e}</button>`;
-  }).join("");
+  const key = faces.length > 1 ? faces.map(r => argmax(r.p)).join() : "";
+  if (key !== facesKey) {   // rebuild only when a face's emotion changes, so a click keeps its chip (and focus)
+    facesKey = key;
+    $("faces").innerHTML = !key ? "" : faces.map((r, i) => {
+      const e = EMOTIONS[argmax(r.p)];
+      return `<button class="face" type="button" data-i="${i}" aria-pressed="false">` +
+             `<span class="dot" style="--c:${COLORS[e]}"></span>Face ${i + 1} \u00b7 ${e}</button>`;
+    }).join("");
+  }
+  for (const b of $("faces").children) b.setAttribute("aria-pressed", +b.dataset.i === selected);
 }
 $("faces").addEventListener("click", (ev) => {
   const b = ev.target.closest(".face");
@@ -468,11 +491,14 @@ async function handleFile(file) {
   const img = new Image();
   img.src = URL.createObjectURL(file);
   try { await img.decode(); } catch { setStatus("error", "That image could not be opened"); return; }
+  setStatus("loading", "Finding faces…");
+  await new Promise(r => requestAnimationFrame(() => setTimeout(r)));   // let that paint before the busy work
   const t0 = performance.now();
   const res = await analyse(img, img.naturalWidth, img.naturalHeight, true);
   $("timing").textContent = `${Math.round(performance.now() - t0)} ms`;
   shown = null; selected = 0;
   show(res, { source: img, W: img.naturalWidth, H: img.naturalHeight, mirror: false });
+  enter(view, "scale(0.98)");
   const n = res.filter(r => !r.whole).length;
   setStatus(res.length ? "ready" : "error",
             n ? `${n} face${n > 1 ? "s" : ""} found`
@@ -510,6 +536,7 @@ function stopCam() {
   if (!stream) return;
   stream.getTracks().forEach(t => t.stop()); stream = null;
   $("camLabel").textContent = "Use webcam";
+  enter($("camLabel"), "none", 2);
 }
 $("cam").addEventListener("click", async () => {
   if (stream) { stopCam(); setStatus("ready", "Webcam stopped"); return; }
@@ -517,6 +544,7 @@ $("cam").addEventListener("click", async () => {
     stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: "user" } });
     video.srcObject = stream; await video.play();
     $("camLabel").textContent = "Stop webcam";
+    enter($("camLabel"), "none", 2);
     shown = null; selected = 0;
     setStatus("live", "Live");
     requestAnimationFrame(loop);
@@ -526,10 +554,21 @@ $("cam").addEventListener("click", async () => {
   }
 });
 
+// While the model loads the stage shows progress, not a drop prompt it can't honour yet.
+function setPlaceholder(title, sub) {
+  $("phTitle").textContent = title; $("phSub").textContent = sub;
+  $("progress").hidden = true;
+  enter($("phText"), "none", 2);
+}
 load().then(() => {
   $("cam").disabled = false; $("file").disabled = false;
+  stage.classList.add("empty");
+  setPlaceholder("Drop a photo here", "Or paste one, click to browse, or use your webcam.");
   setStatus("ready", "Ready");
-}).catch((e) => { setStatus("error", "Couldn't load the model: " + e.message); console.error(e); });
+}).catch((e) => {
+  setPlaceholder("The model didn't load", "Check your connection, then reload the page.");
+  setStatus("error", "Couldn't load the model: " + e.message); console.error(e);
+});
 
 window.__emotion = { classify, EMOTIONS };   // used by tests: compare browser scores with Python
 </script>
