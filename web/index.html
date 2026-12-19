@@ -196,20 +196,20 @@
       Private: everything runs in your browser
     </p>
     <h1 class="rise" style="--i:1">Facial emotion recognition</h1>
-    <p class="sub rise" style="--i:2">Upload a photo or turn on your webcam. A neural network finds each face and reads seven emotions in real time.</p>
+    <p class="sub rise" style="--i:2">Turn on your webcam or upload a photo. A neural network finds each face and reads seven emotions in real time.</p>
   </header>
 
   <section class="app rise" style="--i:3" aria-label="Demo">
     <div class="pane">
       <div class="actions">
-        <label class="btn primary">
-          <svg class="icon" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M228,144v64a12,12,0,0,1-12,12H40a12,12,0,0,1-12-12V144a12,12,0,0,1,24,0v52H204V144a12,12,0,0,1,24,0ZM96.49,80.49,116,61v83a12,12,0,0,0,24,0V61l19.51,19.52a12,12,0,1,0,17-17l-40-40a12,12,0,0,0-17,0l-40,40a12,12,0,1,0,17,17Z"/></svg>
-          Upload photo<input id="file" type="file" accept="image/*" disabled>
-        </label>
-        <button id="cam" class="btn" type="button" disabled>
+        <button id="cam" class="btn primary" type="button" disabled>
           <svg class="icon" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M249.45,69.31a12,12,0,0,0-12.51,1L212,88.43V72a20,20,0,0,0-20-20H32A20,20,0,0,0,12,72V184a20,20,0,0,0,20,20H192a20,20,0,0,0,20-20V167.57l24.94,18.14A12,12,0,0,0,256,176V80A12,12,0,0,0,249.45,69.31ZM188,180H36V76H188Zm44-27.57-20-14.54V118.11l20-14.54Z"/></svg>
           <span id="camLabel">Use webcam</span>
         </button>
+        <label class="btn">
+          <svg class="icon" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M228,144v64a12,12,0,0,1-12,12H40a12,12,0,0,1-12-12V144a12,12,0,0,1,24,0v52H204V144a12,12,0,0,1,24,0ZM96.49,80.49,116,61v83a12,12,0,0,0,24,0V61l19.51,19.52a12,12,0,1,0,17-17l-40-40a12,12,0,0,0-17,0l-40,40a12,12,0,1,0,17,17Z"/></svg>
+          Upload photo<input id="file" type="file" accept="image/*" disabled>
+        </label>
       </div>
       <div id="stage" class="stage">
         <canvas id="view" hidden></canvas>
@@ -231,7 +231,7 @@
 
     <div id="result" class="result" aria-label="Prediction">
       <div class="top-row"><span class="orb"></span><div id="top" class="top idle">No face yet</div></div>
-      <div id="conf" class="conf">Upload a photo or start the webcam</div>
+      <div id="conf" class="conf">Start the webcam or upload a photo</div>
       <div id="faces" class="faces" aria-label="Faces found"></div>
       <div id="bars" class="bars"></div>
     </div>
@@ -304,7 +304,7 @@ function showScores(p, smooth = false) {
     }
     if (e && !smooth) enter(top, "translateY(6px)", 4);   // live: swap instantly, it can flip several times a second
   }
-  $("conf").textContent = p ? `${pct(p[best])} confidence` : "Upload a photo or start the webcam";
+  $("conf").textContent = p ? `${pct(p[best])} confidence` : "Start the webcam or upload a photo";
   $("seePct").textContent = p ? `${pct(p[best])} confidence` : "";
   barEls.forEach((b, i) => {
     const v = p ? p[i] : 0;
@@ -538,20 +538,28 @@ function stopCam() {
   $("camLabel").textContent = "Use webcam";
   enter($("camLabel"), "none", 2);
 }
-$("cam").addEventListener("click", async () => {
-  if (stream) { stopCam(); setStatus("ready", "Webcam stopped"); return; }
+// The webcam is the default: it starts by itself once the model is ready (auto), or from the button.
+async function startCam(auto = false) {
+  setStatus("loading", "Starting webcam…");
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: "user" } });
+    const s = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: "user" } });
+    if (auto && frame) { s.getTracks().forEach(t => t.stop()); return; }   // a photo arrived while the prompt was open
+    stream = s;
     video.srcObject = stream; await video.play();
     $("camLabel").textContent = "Stop webcam";
     enter($("camLabel"), "none", 2);
     shown = null; selected = 0;
     setStatus("live", "Live");
     requestAnimationFrame(loop);
-  } catch (e) {
+  } catch {
     stream = null;
-    setStatus("error", "Couldn't open the webcam. Check the camera permission");
+    if (auto) setStatus("ready", "Webcam is off. Upload a photo, or press Use webcam");
+    else setStatus("error", "Couldn't open the webcam. Check the camera permission");
   }
+}
+$("cam").addEventListener("click", () => {
+  if (!stream) return startCam();
+  stopCam(); setStatus("ready", "Webcam stopped");
 });
 
 // While the model loads the stage shows progress, not a drop prompt it can't honour yet.
@@ -564,7 +572,7 @@ load().then(() => {
   $("cam").disabled = false; $("file").disabled = false;
   stage.classList.add("empty");
   setPlaceholder("Drop a photo here", "Or paste one, click to browse, or use your webcam.");
-  setStatus("ready", "Ready");
+  startCam(true);
 }).catch((e) => {
   setPlaceholder("The model didn't load", "Check your connection, then reload the page.");
   setStatus("error", "Couldn't load the model: " + e.message); console.error(e);
