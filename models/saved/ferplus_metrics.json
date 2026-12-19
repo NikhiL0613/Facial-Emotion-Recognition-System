@@ -1,0 +1,17 @@
+{
+  "test_accuracy": 76.63,
+  "per_class_accuracy": {
+    "angry": 79.14,
+    "disgust": 58.21,
+    "fear": 61.54,
+    "happy": 85.18,
+    "neutral": 71.31,
+    "sad": 67.89,
+    "surprise": 85.65
+  },
+  "test_images": 7134,
+  "epochs_run": null,
+  "trained_on": "2026-03-18",
+  "evaluated_on": "2026-12-18",
+  "note": "Original March 2026 training run, converted from Keras 2 and re-evaluated on the FER+ test set."
+}

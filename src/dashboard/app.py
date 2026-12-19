@@ -1,181 +1,195 @@
 """
-Analytics Dashboard for Facial Emotion Recognition
-Visualizes predictions, latency, and model performance
+Facial Emotion Recognition — standalone Streamlit app.
+Take a photo or upload one; every face found gets scored for 7 emotions.
 
 Run with: streamlit run src/dashboard/app.py
 Opens at:  http://localhost:8501
 """
 
-import streamlit as st
-import requests
+import hashlib
+import io
+import sys
+import time
+from pathlib import Path
+
+import cv2
 import numpy as np
-from datetime import datetime
+import streamlit as st
+from PIL import Image, ImageOps
 
-# ============================================
-# PAGE CONFIG
-# ============================================
-st.set_page_config(
-    page_title="Emotion Recognition Dashboard",
-    page_icon="😊",
-    layout="wide"
-)
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root, for `src.`
+from src.emotion import EMOTIONS, MODEL_PATH, detect_faces, load_metrics, load_model, predict_face
 
-API_URL = "http://localhost:8000"
+MAX_SIDE = 1024  # phone photos are huge; face detection doesn't need more
+
+COLORS = {  # muted, readable on white
+    "angry": "#9F2F2D", "disgust": "#346538", "fear": "#6B4E9B", "happy": "#956400",
+    "neutral": "#787774", "sad": "#1F6C9F", "surprise": "#B35A1F",
+}
+
+st.set_page_config(page_title="Facial Emotion Recognition", layout="wide")
+st.markdown("""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500&display=swap');
+h1, h2, h3, h4 { font-family: 'Newsreader', Georgia, serif !important; letter-spacing: -0.02em; font-weight: 500 !important; }
+h1 { font-size: 2.6rem !important; line-height: 1.1 !important; }
+.meta { font-family: 'SF Mono', 'JetBrains Mono', Consolas, monospace; font-size: 0.8rem; color: #787774; }
+.lead { color: #787774; font-size: 1.05rem; margin-top: -0.4rem; }
+.big { font-family: 'Newsreader', Georgia, serif; font-size: 2.2rem; line-height: 1.1; }
+.row { display: grid; grid-template-columns: 80px 1fr 52px; gap: 10px; align-items: center; margin: 6px 0; font-size: 0.9rem; }
+.track { background: #F1F0ED; border-radius: 3px; height: 8px; overflow: hidden; }
+.fill { height: 8px; border-radius: 3px; }
+.num { text-align: right; font-family: Consolas, monospace; color: #787774; font-size: 0.8rem; }
+.tag { display: inline-block; padding: 2px 10px; border-radius: 9999px; font-size: 0.7rem;
+       letter-spacing: 0.05em; text-transform: uppercase; background: #F1F0ED; color: #2F3437; }
+</style>
+""", unsafe_allow_html=True)
+
+
+@st.cache_resource
+def get_model():
+    return load_model()
+
+
+@st.cache_data(max_entries=50)
+def analyze(image_bytes):
+    """Faces and emotion scores for one photo. Cached so a rerun doesn't re-predict."""
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(image_bytes))).convert("RGB")
+    img.thumbnail((MAX_SIDE, MAX_SIDE))
+    rgb = np.array(img)
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+
+    model = get_model()  # loaded once at startup; not part of the timing
+    start = time.perf_counter()
+    faces = [(box, predict_face(model, gray, box)) for box in detect_faces(gray)]
+    latency_ms = (time.perf_counter() - start) * 1000
+    return rgb, faces, latency_ms
+
+
+def annotate(rgb, faces):
+    out = rgb.copy()
+    t = max(2, out.shape[1] // 300)
+    for (x, y, w, h), scores in faces:
+        emotion = max(scores, key=scores.get)
+        color = tuple(int(COLORS[emotion][i:i + 2], 16) for i in (1, 3, 5))
+        cv2.rectangle(out, (x, y), (x + w, y + h), color, t)
+        label = f"{emotion} {scores[emotion] * 100:.0f}%"
+        scale = max(0.5, w / 250)
+        (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, scale, t)
+        cv2.rectangle(out, (x, max(0, y - th - 10)), (x + tw + 8, y), color, -1)
+        cv2.putText(out, label, (x + 4, y - 6), cv2.FONT_HERSHEY_SIMPLEX, scale, (255, 255, 255), t)
+    return out
+
+
+def score_bars(scores):
+    rows = "".join(
+        f'<div class="row"><span>{e}</span>'
+        f'<div class="track"><div class="fill" style="width:{p * 100:.1f}%;background:{COLORS[e]}"></div></div>'
+        f'<span class="num">{p * 100:.1f}%</span></div>'
+        for e, p in sorted(scores.items(), key=lambda kv: -kv[1])
+    )
+    st.markdown(rows, unsafe_allow_html=True)
+
 
 # ============================================
 # HEADER
 # ============================================
-st.title("😊 Facial Emotion Recognition Dashboard")
-st.markdown("Real-time monitoring and testing of emotion predictions")
+metrics = load_metrics()
+st.title("Facial Emotion Recognition")
+st.markdown('<p class="lead">Take a photo or upload one. The model finds every face and scores seven emotions.</p>',
+            unsafe_allow_html=True)
+if metrics:
+    st.markdown(
+        f'<p class="meta">CNN &middot; FER+ labels &middot; {metrics["test_accuracy"]}% accuracy on '
+        f'{metrics["test_images"]:,} held-out test images</p>', unsafe_allow_html=True)
+
+if not MODEL_PATH.exists():
+    st.error("No trained model found. Run `python scripts/ferplus_upgrade.py` first (see README).")
+    st.stop()
+with st.spinner("Loading the model (first visit only)..."):
+    get_model()
+
 st.divider()
 
 # ============================================
-# SIDEBAR - Upload & Test
+# INPUT + RESULT
 # ============================================
-st.sidebar.header("🔍 Test the Model")
-uploaded_file = st.sidebar.file_uploader(
-    "Choose a face image",
-    type=["jpg", "jpeg", "png", "bmp"]
-)
+if "history" not in st.session_state:
+    st.session_state.history, st.session_state.seen = [], set()
 
-if uploaded_file:
-    st.sidebar.image(uploaded_file, caption="Uploaded Image", use_column_width=True)
-    if st.sidebar.button("🎯 Predict Emotion", use_container_width=True):
-        try:
-            files = {"file": (uploaded_file.name, uploaded_file.getvalue(), "image/jpeg")}
-            response = requests.post(f"{API_URL}/predict", files=files)
-            result = response.json()
-            if "error" not in result:
-                emotion = result["emotion"].upper()
-                confidence = result["confidence"]
-                st.sidebar.success(f"**{emotion}** — {confidence:.1f}% confident")
-                st.sidebar.markdown(f"Latency: {result['latency_ms']:.0f}ms")
-                if "predictions" not in st.session_state:
-                    st.session_state.predictions = []
-                st.session_state.predictions.append(result)
-            else:
-                st.sidebar.error(f"Error: {result['error']}")
-        except requests.exceptions.ConnectionError:
-            st.sidebar.error("API not running! Start it first.")
+left, right = st.columns([1, 1], gap="large")
+with left:
+    cam_tab, upload_tab = st.tabs(["Camera", "Upload a photo"])
+    with cam_tab:
+        shot = st.camera_input("Look at the camera and make a face", label_visibility="collapsed")
+    with upload_tab:
+        upload = st.file_uploader("Photo with one or more faces", type=["jpg", "jpeg", "png", "webp"])
+    photo = shot or upload
 
-st.sidebar.divider()
-st.sidebar.markdown("**Model Info**")
-st.sidebar.markdown("- CNN (4 conv blocks)")
-st.sidebar.markdown("- FER+ corrected labels")
-st.sidebar.markdown("- Accuracy: 76.63%")
-
-# ============================================
-# MAIN DASHBOARD
-# ============================================
-if "predictions" not in st.session_state:
-    st.session_state.predictions = []
-
-# API status
-api_connected = False
-try:
-    requests.get(f"{API_URL}/health", timeout=2)
-    api_connected = True
-except:
-    pass
-
-c1, c2, c3 = st.columns(3)
-with c1:
-    if api_connected:
-        st.success("API Connected")
+with right:
+    if not photo:
+        st.markdown("#### Waiting for a photo")
+        st.caption("Tips: face the camera, good light, one face fills a good part of the frame.")
     else:
-        st.error("API Offline")
-with c2:
-    st.info(f"Predictions: {len(st.session_state.predictions)}")
-with c3:
-    st.info(f"Time: {datetime.now().strftime('%H:%M:%S')}")
+        data = photo.getvalue()
+        rgb, faces, latency_ms = analyze(data)
+        if not faces:
+            st.warning("No face found. Try facing the camera directly, with more light.")
+            st.image(rgb, width="stretch")
+        else:
+            box, scores = faces[0]  # largest face
+            top = max(scores, key=scores.get)
+            st.markdown(f'<span class="tag">{"largest face" if len(faces) > 1 else "result"}</span>'
+                        f'<div class="big" style="color:{COLORS[top]}">{top.capitalize()}</div>',
+                        unsafe_allow_html=True)
+            score_bars(scores)
+            n = len(faces)
+            st.markdown(f'<p class="meta">{n} face{"s" * (n > 1)} &middot; {latency_ms:.0f} ms</p>',
+                        unsafe_allow_html=True)
+            st.image(annotate(rgb, faces), width="stretch")
 
-st.divider()
+            key = hashlib.md5(data).hexdigest()
+            if key not in st.session_state.seen:
+                st.session_state.seen.add(key)
+                st.session_state.history += [
+                    {"emotion": max(s, key=s.get), "confidence": max(s.values()) * 100, "latency_ms": latency_ms}
+                    for _, s in faces
+                ]
 
 # ============================================
-# MODEL COMPARISON
+# THIS SESSION
 # ============================================
-st.subheader("Model Comparison")
-m1, m2, m3, m4 = st.columns(4)
-with m1:
-    st.metric("Basic CNN", "68.14%")
-with m2:
-    st.metric("MobileNetV2", "39.62%", "-28.52%", delta_color="inverse")
-with m3:
-    st.metric("Improved CNN", "23.95%", "-44.19%", delta_color="inverse")
-with m4:
-    st.metric("FER+ CNN", "76.63%", "+8.49%")
-
-st.divider()
-
-# ============================================
-# PREDICTION RESULTS
-# ============================================
-if st.session_state.predictions:
-    st.subheader("Prediction Results")
-    predictions = st.session_state.predictions
-    latencies = [p["latency_ms"] for p in predictions]
-    confidences = [p["confidence"] for p in predictions]
-    emotions = [p["emotion"] for p in predictions]
-
+history = st.session_state.history
+if history:
+    st.divider()
+    st.subheader("This session")
+    emotions = [h["emotion"] for h in history]
     k1, k2, k3, k4 = st.columns(4)
-    with k1:
-        st.metric("Total", len(predictions))
-    with k2:
-        st.metric("Avg Confidence", f"{np.mean(confidences):.1f}%")
-    with k3:
-        st.metric("Avg Latency", f"{np.mean(latencies):.0f}ms")
-    with k4:
-        most_common = max(set(emotions), key=emotions.count)
-        st.metric("Most Common", most_common.capitalize())
-
-    st.divider()
-
-    ch1, ch2 = st.columns(2)
-    with ch1:
-        st.subheader("Emotion Distribution")
-        emotion_labels = ["angry", "disgust", "fear", "happy", "neutral", "sad", "surprise"]
-        emotion_counts = {e: emotions.count(e) for e in emotion_labels}
-        st.bar_chart(emotion_counts)
-    with ch2:
-        st.subheader("Confidence Over Time")
-        st.line_chart(confidences)
-
-    st.subheader("Latency Over Time (ms)")
-    st.area_chart(latencies)
-
-    st.divider()
-    st.subheader("Recent Predictions")
-    for pred in reversed(predictions[-10:]):
-        a, b, c, d = st.columns([2, 2, 1, 1])
-        with a:
-            st.write(f"**{pred['emotion'].upper()}**")
-        with b:
-            st.progress(pred["confidence"] / 100)
-        with c:
-            st.write(f"{pred['confidence']:.1f}%")
-        with d:
-            st.write(f"{pred['latency_ms']:.0f}ms")
-
-    if st.button("Clear All Predictions"):
-        st.session_state.predictions = []
+    k1.metric("Faces analyzed", len(history))
+    k2.metric("Avg confidence", f"{np.mean([h['confidence'] for h in history]):.0f}%")
+    k3.metric("Avg response time", f"{np.mean([h['latency_ms'] for h in history]):.0f} ms")
+    k4.metric("Most common", max(set(emotions), key=emotions.count).capitalize())
+    st.bar_chart({e: emotions.count(e) for e in EMOTIONS}, color="#2F3437", height=220)
+    if st.button("Clear session"):
+        st.session_state.history, st.session_state.seen = [], set()
         st.rerun()
-else:
-    st.info("Upload a face image in the sidebar to start seeing predictions here!")
-    st.subheader("Emotions We Detect")
-    emotions_info = {
-        "Angry": "Furrowed brows, tight jaw",
-        "Disgust": "Nose wrinkle, lip curl",
-        "Fear": "Wide eyes, raised brows",
-        "Happy": "Smile, raised cheeks",
-        "Neutral": "Relaxed, no expression",
-        "Sad": "Drooping mouth, frown",
-        "Surprise": "Wide open eyes and mouth"
-    }
-    cols = st.columns(4)
-    for i, (emotion, desc) in enumerate(emotions_info.items()):
-        with cols[i % 4]:
-            st.markdown(f"**{emotion}**")
-            st.caption(desc)
 
+# ============================================
+# HOW IT WORKS
+# ============================================
 st.divider()
-st.caption("Built with Streamlit | CNN + FER+ Labels | Accuracy: 76.63%")
+with st.expander("How it works, and where it struggles"):
+    st.markdown(
+        "1. **Find faces** with OpenCV's Haar cascade detector.\n"
+        "2. **Crop each face** to 48x48 grayscale, the format of the training data.\n"
+        "3. **Score 7 emotions** with a 4-block CNN trained on FER+, Microsoft's crowd-sourced "
+        "relabeling of the FER-2013 dataset (10 annotators per image).\n\n"
+        "Scores are the model's confidence, not a fact about how someone feels. "
+        "Expressions are ambiguous, and the training faces are small 48x48 web photos, "
+        "mostly front-facing, so side angles and poor light lower accuracy."
+    )
+    if metrics.get("per_class_accuracy"):
+        st.markdown("**Accuracy per emotion on the test set**")
+        score_bars({e: a / 100 for e, a in metrics["per_class_accuracy"].items()})
+        st.caption(metrics.get("note") or
+                   f"Trained {metrics['trained_on']} for {metrics['epochs_run']} epochs.")

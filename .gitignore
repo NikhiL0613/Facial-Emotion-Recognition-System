@@ -13,6 +13,9 @@ data/fer2013new.csv
 models/saved/*.keras
 models/saved/*.h5
 models/saved/*.png
+# ...except the deployed model (~29 MB) and its training curve
+!models/saved/ferplus_cnn_model.keras
+!models/saved/training_history_ferplus.png
 
 # Python cache
 __pycache__/

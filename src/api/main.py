@@ -13,30 +13,23 @@ from PIL import Image
 from datetime import datetime
 from fastapi import FastAPI, UploadFile, File
 from fastapi.responses import JSONResponse
-from tensorflow.keras.models import load_model
-import cv2
+
+from src.emotion import EMOTIONS, load_model, load_metrics, detect_faces, predict_face
 
 # ============================================
 # SETUP
 # ============================================
 app = FastAPI(
     title="Facial Emotion Recognition API",
-    description="Upload a face image to detect the emotion. Built with CNN model trained on FER-2013 dataset.",
-    version="1.0.0"
+    description="Upload a face image to detect the emotion. CNN trained on FER+ (Microsoft's corrected FER-2013 labels).",
+    version="1.1.0"
 )
-
-MODEL_PATH = "models/saved/ferplus_cnn_model.keras"
-EMOTIONS = ["angry", "disgust", "fear", "happy", "neutral", "sad", "surprise"]
 
 # Load model when API starts
 print("Loading emotion recognition model...")
-model = load_model(MODEL_PATH)
+model = load_model()
+ACCURACY = f"{load_metrics().get('test_accuracy', '?')}% (FER+ test set)"
 print("Model loaded successfully!")
-
-# Face detector
-face_cascade = cv2.CascadeClassifier(
-    cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
-)
 
 # Store prediction logs for the dashboard
 prediction_logs = []
@@ -55,7 +48,7 @@ def home():
     return {
         "status": "running",
         "message": "Facial Emotion Recognition API",
-        "model": "CNN (68.14% accuracy)",
+        "model": f"CNN, {ACCURACY}",
         "emotions": EMOTIONS,
         "how_to_use": "Send a POST request to /predict with a face image",
         "docs": "Visit /docs for interactive testing",
@@ -103,15 +96,8 @@ async def predict_emotion(file: UploadFile = File(...)):
         image = Image.open(io.BytesIO(contents)).convert("L")  # Convert to grayscale
         image_array = np.array(image)
 
-        # Detect face in the image
-        faces = face_cascade.detectMultiScale(
-            image_array,
-            scaleFactor=1.1,
-            minNeighbors=5,
-            minSize=(30, 30)
-        )
-
-        if len(faces) == 0:
+        faces = detect_faces(image_array)  # largest first
+        if not faces:
             return JSONResponse(
                 status_code=400,
                 content={
@@ -121,29 +107,16 @@ async def predict_emotion(file: UploadFile = File(...)):
             )
 
         # Use the largest face found
-        faces_sorted = sorted(faces, key=lambda f: f[2] * f[3], reverse=True)
-        x, y, w, h = faces_sorted[0]
-        face = image_array[y:y+h, x:x+w]
-
-        # Preprocess for our model
-        face_resized = cv2.resize(face, (48, 48))
-        face_normalized = face_resized / 255.0
-        face_input = face_normalized.reshape(1, 48, 48, 1)
-
-        # Predict!
-        prediction = model.predict(face_input, verbose=0)
-        emotion_index = int(np.argmax(prediction[0]))
-        confidence = float(prediction[0][emotion_index]) * 100
+        x, y, w, h = faces[0]
+        scores = predict_face(model, image_array, faces[0])
+        emotion = max(scores, key=scores.get)
         latency = (time.time() - start_time) * 1000  # milliseconds
 
         # Build response
         result = {
-            "emotion": EMOTIONS[emotion_index],
-            "confidence": round(confidence, 2),
-            "all_scores": {
-                EMOTIONS[i]: round(float(prediction[0][i]) * 100, 2)
-                for i in range(len(EMOTIONS))
-            },
+            "emotion": emotion,
+            "confidence": round(scores[emotion] * 100, 2),
+            "all_scores": {e: round(p * 100, 2) for e, p in scores.items()},
             "faces_found": len(faces),
             "face_location": {
                 "x": int(x), "y": int(y),
@@ -205,6 +178,6 @@ def list_emotions():
     return {
         "emotions": EMOTIONS,
         "count": len(EMOTIONS),
-        "model": "CNN trained on FER-2013",
-        "accuracy": "68.14%"
+        "model": "CNN trained on FER+",
+        "accuracy": ACCURACY
     }

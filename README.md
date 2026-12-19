@@ -11,8 +11,8 @@ This system uses Convolutional Neural Networks (CNN) trained on the FER+ dataset
 - **8.49% improvement** over baseline by switching from FER-2013 to FER+ labels
 - Trained and compared **4 different models** (CNN, MobileNetV2, ResNet, FER+ CNN)
 - Real-time webcam detection with **color-coded emotion labels and confidence bars**
-- REST API serving predictions at **~250ms latency**
-- Analytics dashboard with **live charts, metrics, and model comparison**
+- REST API serving predictions in **about 0.3 s** per photo on a laptop CPU
+- Web app: take a photo or upload one, see every face scored, with session charts
 
 ### Emotions Detected
 | Emotion | Description |
@@ -48,6 +48,7 @@ FacialEmotionRecognition/
 ├── models/
 │   └── saved/                  # Trained model files (.keras)
 ├── src/
+│   ├── emotion.py              # Face detection + prediction, shared by app and API
 │   ├── data_pipeline/
 │   │   └── preprocess.py       # ETL pipeline: load, normalize, augment
 │   ├── training/
@@ -57,10 +58,12 @@ FacialEmotionRecognition/
 │   ├── api/
 │   │   └── main.py             # FastAPI REST endpoints
 │   ├── dashboard/
-│   │   └── app.py              # Streamlit analytics dashboard
+│   │   └── app.py              # Streamlit web app (camera + upload)
 │   └── realtime_detector.py    # Live webcam emotion detection
 ├── scripts/
-│   └── ferplus_upgrade.py      # FER+ label upgrade script
+│   └── ferplus_upgrade.py      # FER+ label upgrade + training script
+├── tests/
+│   └── test_emotion.py
 ├── requirements.txt
 └── README.md
 ```
@@ -93,13 +96,12 @@ FacialEmotionRecognition/
 - `GET /emotions` — List all detectable emotions
 - Interactive Swagger docs at `/docs`
 
-### 3. Analytics Dashboard (Streamlit)
-- Real-time API connection status
-- Model comparison metrics (all 4 models)
-- Emotion distribution bar charts
-- Confidence and latency tracking over time
-- Image upload and prediction from browser
-- Recent prediction history with progress bars
+### 3. Web App (Streamlit)
+- Take a photo with the browser camera, or upload one
+- Every face is boxed and labeled; the largest gets a full 7-emotion score breakdown
+- Session stats: faces analyzed, average confidence and time, emotion distribution
+- "How it works" panel with per-emotion test accuracy, so the weak spots are visible
+- Runs on its own (loads the model directly), so it deploys as a single app
 
 ### 4. Data Pipeline
 - Automated ETL for FER-2013 and FER+ datasets
@@ -119,8 +121,8 @@ FacialEmotionRecognition/
 
 ```bash
 # Clone the repository
-git clone https://github.com/YOUR_USERNAME/Facial-Emotion-Recognition.git
-cd Facial-Emotion-Recognition
+git clone https://github.com/NikhiL0613/Facial-Emotion-Recognition-System.git
+cd Facial-Emotion-Recognition-System
 
 # Create virtual environment
 python -m venv venv
@@ -131,18 +133,35 @@ source venv/bin/activate  # Mac/Linux
 pip install -r requirements.txt
 ```
 
-### Download Dataset
+The trained model (`models/saved/ferplus_cnn_model.keras`) is included, so the app and API run
+right away. You only need the dataset to retrain.
+
+### Retrain (optional)
 1. Download FER-2013 from [Kaggle](https://www.kaggle.com/datasets/deadskull7/fer2013)
 2. Place `fer2013.csv` in `data/raw/`
-3. Run the FER+ upgrade script:
+3. Run the FER+ script. It downloads Microsoft's FER+ labels, builds the image folders, trains,
+   and writes the test results to `models/saved/ferplus_metrics.json`:
 ```bash
 python scripts/ferplus_upgrade.py
+```
+Set `EPOCHS=1` for a quick smoke test.
+
+### Tests
+```bash
+python tests/test_emotion.py
 ```
 
 ## Usage
 
-### Real-Time Camera Detection
+### Web App (camera + upload)
 ```bash
+streamlit run src/dashboard/app.py
+```
+Visit `http://localhost:8501`. Take a photo or upload one; every face is boxed and scored.
+
+### Real-Time Camera Detection (desktop window)
+```bash
+pip uninstall -y opencv-python-headless && pip install opencv-python  # needs OpenCV's GUI build
 python src/realtime_detector.py
 ```
 Press `Q` to quit.
@@ -153,12 +172,9 @@ uvicorn src.api.main:app --reload --host 0.0.0.0 --port 8000
 ```
 Visit `http://localhost:8000/docs` to test.
 
-### Start the Dashboard
-```bash
-# In a separate terminal (API must be running)
-streamlit run src/dashboard/app.py
-```
-Visit `http://localhost:8501`
+### Deploy the Web App (free)
+On [Streamlit Community Cloud](https://share.streamlit.io): New app → this repo → main file
+`src/dashboard/app.py` → Advanced settings → Python 3.11 → Deploy.
 
 ## Dataset
 
@@ -169,11 +185,22 @@ Visit `http://localhost:8501`
 
 ## Results
 
-The FER+ CNN model achieves:
-- **76.63% test accuracy** (7-class classification)
-- **~250ms inference latency** per image
-- Strongest on: Happy, Neutral, Surprise
-- Most challenging: Disgust (fewest training samples)
+The FER+ CNN (trained March 2026, re-evaluated December 2026 with the current code):
+- **76.63% test accuracy** on 7,134 held-out FER+ test images (7 classes)
+- About 0.3 s per photo on a laptop CPU, face detection included
+
+| Emotion | Test accuracy |
+|---------|---------------|
+| Surprise | 85.65% |
+| Happy | 85.18% |
+| Angry | 79.14% |
+| Neutral | 71.31% |
+| Sad | 67.89% |
+| Fear | 61.54% |
+| Disgust | 58.21% (fewest training samples) |
+
+`models/saved/ferplus_metrics.json` holds these numbers; the app reads them from there.
+The other rows in the Model Comparison table are from the original March runs and were not re-run.
 
 ## Future Improvements
 - Deploy API on AWS EC2 for cloud access

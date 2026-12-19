@@ -50,6 +50,11 @@ def step2_create_dataset():
     print("  STEP 2: Creating FER+ dataset")
     print("=" * 60)
 
+    if os.path.isdir(os.path.join(FERPLUS_DIR, "test", "happy")) and \
+            os.listdir(os.path.join(FERPLUS_DIR, "test", "happy")):
+        print(f"  Already built: {FERPLUS_DIR} (delete it to rebuild)")
+        return True
+
     # Create output folders
     for split in ["train", "test"]:
         for emotion in EMOTION_FOLDERS:
@@ -169,87 +174,15 @@ def step2_create_dataset():
     return total_images > 0
 
 
-def step3_train():
-    """Train CNN with FER+ labels"""
-    print("\n" + "=" * 60)
-    print("  STEP 3: Training CNN with FER+ corrected labels")
-    print("=" * 60)
-
-    from tensorflow.keras.models import Sequential
+def build_cnn():
+    """The 4-block CNN (same architecture as the original 68% baseline)."""
+    from tensorflow.keras import Sequential
     from tensorflow.keras.layers import (
-        Conv2D, MaxPooling2D, Dense, Dropout,
-        Flatten, BatchNormalization
+        Conv2D, MaxPooling2D, Dense, Dropout, Flatten, BatchNormalization, Input
     )
-    from tensorflow.keras.optimizers import Adam
-    from tensorflow.keras.callbacks import (
-        EarlyStopping, ReduceLROnPlateau, ModelCheckpoint
-    )
-    from tensorflow.keras.preprocessing.image import ImageDataGenerator
-    import matplotlib.pyplot as plt
-
-    IMG_SIZE = 48
-    BATCH_SIZE = 64
-    EPOCHS = 50
-    MODEL_SAVE_PATH = "models/saved/ferplus_cnn_model.keras"
-
-    train_datagen = ImageDataGenerator(
-        rescale=1.0 / 255.0,
-        rotation_range=15,
-        width_shift_range=0.15,
-        height_shift_range=0.15,
-        horizontal_flip=True,
-        zoom_range=0.1,
-        brightness_range=[0.8, 1.2],
-        validation_split=0.2
-    )
-    test_datagen = ImageDataGenerator(rescale=1.0 / 255.0)
-
-    print("\n  Loading FER+ training data...")
-    train_gen = train_datagen.flow_from_directory(
-        os.path.join(FERPLUS_DIR, "train"),
-        target_size=(IMG_SIZE, IMG_SIZE),
-        color_mode="grayscale",
-        batch_size=BATCH_SIZE,
-        class_mode="categorical",
-        subset="training",
-        shuffle=True,
-        seed=42
-    )
-
-    val_gen = train_datagen.flow_from_directory(
-        os.path.join(FERPLUS_DIR, "train"),
-        target_size=(IMG_SIZE, IMG_SIZE),
-        color_mode="grayscale",
-        batch_size=BATCH_SIZE,
-        class_mode="categorical",
-        subset="validation",
-        shuffle=False,
-        seed=42
-    )
-
-    test_gen = test_datagen.flow_from_directory(
-        os.path.join(FERPLUS_DIR, "test"),
-        target_size=(IMG_SIZE, IMG_SIZE),
-        color_mode="grayscale",
-        batch_size=BATCH_SIZE,
-        class_mode="categorical",
-        shuffle=False
-    )
-
-    # Class weights
-    class_counts = Counter(train_gen.classes)
-    total = sum(class_counts.values())
-    n_classes = len(class_counts)
-    class_weights = {c: total / (n_classes * cnt) for c, cnt in class_counts.items()}
-
-    print(f"\n  Training:   {train_gen.samples}")
-    print(f"  Validation: {val_gen.samples}")
-    print(f"  Test:       {test_gen.samples}")
-    print(f"  Classes:    {list(train_gen.class_indices.keys())}")
-
-    # Same CNN that got 68%
-    model = Sequential([
-        Conv2D(64, (3,3), activation="relu", padding="same", input_shape=(48,48,1)),
+    return Sequential([
+        Input((48, 48, 1)),
+        Conv2D(64, (3,3), activation="relu", padding="same"),
         BatchNormalization(), Conv2D(64, (3,3), activation="relu", padding="same"),
         BatchNormalization(), MaxPooling2D((2,2)), Dropout(0.25),
 
@@ -271,6 +204,64 @@ def step3_train():
         Dense(7, activation="softmax")
     ])
 
+
+def step3_train():
+    """Train CNN with FER+ labels"""
+    print("\n" + "=" * 60)
+    print("  STEP 3: Training CNN with FER+ corrected labels")
+    print("=" * 60)
+
+    import tensorflow as tf
+    from tensorflow.keras import layers, Sequential
+    from tensorflow.keras.optimizers import Adam
+    from tensorflow.keras.callbacks import (
+        EarlyStopping, ReduceLROnPlateau, ModelCheckpoint
+    )
+    from tensorflow.keras.utils import image_dataset_from_directory
+    import matplotlib.pyplot as plt
+
+    IMG_SIZE = 48
+    BATCH_SIZE = 64
+    EPOCHS = int(os.environ.get("EPOCHS", 50))  # EPOCHS=1 for a quick smoke test
+    MODEL_SAVE_PATH = "models/saved/ferplus_cnn_model.keras"
+    os.makedirs("models/saved", exist_ok=True)
+    train_dir = os.path.join(FERPLUS_DIR, "train")
+
+    # Classes are numbered in sorted folder order (src/emotion.py relies on this)
+    load = dict(image_size=(IMG_SIZE, IMG_SIZE), color_mode="grayscale",
+                batch_size=BATCH_SIZE, label_mode="categorical")
+    print("\n  Loading FER+ training data...")
+    train_ds, val_ds = image_dataset_from_directory(
+        train_dir, validation_split=0.2, subset="both", seed=42, **load)
+    test_ds = image_dataset_from_directory(
+        os.path.join(FERPLUS_DIR, "test"), shuffle=False, **load)
+
+    # Same augmentation as before (rotation 15 deg, shift 15%, flip, zoom 10%,
+    # brightness +-20%), applied to training batches only.
+    augment = Sequential([
+        layers.RandomRotation(15 / 360), layers.RandomTranslation(0.15, 0.15),
+        layers.RandomFlip("horizontal"), layers.RandomZoom(0.1),
+        layers.RandomBrightness(0.2, value_range=(0, 1)),
+    ])
+    scale = lambda x, y: (x / 255.0, y)
+    AUTO = tf.data.AUTOTUNE
+    train_ds = (train_ds.map(scale).cache()
+                .map(lambda x, y: (augment(x, training=True), y), num_parallel_calls=AUTO)
+                .prefetch(AUTO))
+    val_ds = val_ds.map(scale).cache().prefetch(AUTO)
+    test_ds = test_ds.map(scale).cache().prefetch(AUTO)
+
+    # Class weights from folder counts (rare classes like disgust count more)
+    class_counts = [len(os.listdir(os.path.join(train_dir, c))) for c in sorted(EMOTION_FOLDERS)]
+    total, n_classes = sum(class_counts), len(class_counts)
+    class_weights = {i: total / (n_classes * cnt) for i, cnt in enumerate(class_counts)}
+    test_labels = np.concatenate([np.argmax(y, axis=1) for _, y in test_ds])
+
+    print(f"\n  Training batches: {len(train_ds)}, validation: {len(val_ds)}")
+    print(f"  Test images:      {len(test_labels)}")
+    print(f"  Classes:          {sorted(EMOTION_FOLDERS)}")
+
+    model = build_cnn()
     model.compile(optimizer=Adam(learning_rate=0.001),
                   loss="categorical_crossentropy", metrics=["accuracy"])
 
@@ -285,21 +276,40 @@ def step3_train():
 
     print("\n  Training started! Same model, BETTER labels.\n")
     history = model.fit(
-        train_gen, validation_data=val_gen,
+        train_ds, validation_data=val_ds,
         epochs=EPOCHS, callbacks=callbacks,
         class_weight=class_weights, verbose=1
     )
 
-    # Evaluate
+    # Evaluate (EarlyStopping restored the best weights)
     print("\n" + "=" * 60)
-    test_loss, test_acc = model.evaluate(test_gen)
+    test_loss, test_acc = model.evaluate(test_ds)
     print(f"\n  FER+ CNN Accuracy: {test_acc * 100:.2f}%")
-    print(f"\n  COMPARISON:")
-    print(f"  Basic CNN (old labels):  68.14%")
-    print(f"  FER+ CNN (new labels):   {test_acc * 100:.2f}%")
-    if test_acc > 0.6814:
-        print(f"  IMPROVEMENT: +{(test_acc - 0.6814) * 100:.2f}%!")
+
+    preds = np.argmax(model.predict(test_ds, verbose=0), axis=1)
+    per_class = {
+        c: round(float(np.mean(preds[test_labels == i] == i)) * 100, 2)
+        for i, c in enumerate(sorted(EMOTION_FOLDERS))
+    }
+    for c, acc in per_class.items():
+        print(f"    {c:10s}: {acc:.2f}%")
     print("=" * 60)
+
+    # Save a never-compiled copy: same predictions, no Adam state, 29 MB instead of 86.
+    # (Keras 3 copies the optimizer on clone_model and ignores include_optimizer.)
+    import json
+    from datetime import date
+    clean = build_cnn()
+    clean.set_weights(model.get_weights())
+    clean.save(MODEL_SAVE_PATH)
+    with open("models/saved/ferplus_metrics.json", "w") as f:
+        json.dump({
+            "test_accuracy": round(float(test_acc) * 100, 2),
+            "per_class_accuracy": per_class,
+            "test_images": int(len(test_labels)),
+            "epochs_run": len(history.history["loss"]),
+            "trained_on": date.today().isoformat(),
+        }, f, indent=2)
 
     # Save plot
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 5))
