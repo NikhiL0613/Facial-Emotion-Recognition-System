@@ -4,108 +4,238 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Facial Emotion Recognition</title>
-<meta name="description" content="A CNN trained on FER+ that recognises 7 emotions, running entirely in your browser.">
+<meta name="description" content="Upload a photo or turn on your webcam: a neural network reads seven emotions, live, entirely in your browser.">
+<meta property="og:title" content="Facial Emotion Recognition">
+<meta property="og:description" content="Upload a photo or turn on your webcam: a neural network reads seven emotions, live, entirely in your browser.">
+<meta name="theme-color" content="#09090B" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#FAFAFA" media="(prefers-color-scheme: light)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2309090B'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23E0A526'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
+  /* Tokens. Dark is the primary look; light follows the visitor's system setting. */
   :root {
-    --bg: #f7f7f5; --panel: #ffffff; --ink: #1b1b1f; --muted: #62636b; --line: #e3e3df;
-    --accent: #2f5bea; --accent-ink: #ffffff; --bar: #d9e1fb; --good: #1d7a4d;
+    color-scheme: dark light;
+    --bg: #09090B; --panel: rgba(255, 255, 255, .025); --stage: #0E0E11;
+    --line: rgba(255, 255, 255, .08); --line-strong: rgba(255, 255, 255, .15); --track: rgba(255, 255, 255, .07);
+    --text: #EDEDEF; --muted: #8B8B94; --faint: #55555E;
+    --btn-bg: #EDEDEF; --btn-fg: #0B0B0C; --btn-hover: #FFFFFF;
+    --edge: inset 0 1px 0 rgba(255, 255, 255, .05); --shadow: 0 40px 100px -50px rgba(0, 0, 0, .8);
+    --glow-opacity: .2;
+    --sans: "Geist", "Helvetica Neue", system-ui, sans-serif;
+    --mono: "Geist Mono", ui-monospace, "SF Mono", Consolas, monospace;
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #111214; --panel: #1a1b1e; --ink: #ececef; --muted: #9a9ba3; --line: #2b2c31;
-            --accent: #7c9bff; --accent-ink: #0d0e10; --bar: #283252; --good: #5fd39a; }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #FAFAFA; --panel: #FFFFFF; --stage: #F3F3F4;
+      --line: rgba(0, 0, 0, .08); --line-strong: rgba(0, 0, 0, .16); --track: rgba(0, 0, 0, .06);
+      --text: #111113; --muted: #6B6B73; --faint: #A3A3AA;
+      --btn-bg: #111113; --btn-fg: #FAFAFA; --btn-hover: #2C2C31;
+      --edge: none; --shadow: 0 30px 80px -50px rgba(20, 20, 30, .35);
+      --glow-opacity: .14;
+    }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink);
-         font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  main { max-width: 980px; margin: 0 auto; padding: 40px 16px 64px; }
-  h1 { font-size: clamp(28px, 5vw, 40px); line-height: 1.15; margin: 0 0 8px; letter-spacing: -0.02em; }
-  h2 { font-size: 20px; margin: 40px 0 12px; }
-  .lede { color: var(--muted); margin: 0 0 24px; max-width: 62ch; }
-  .tag { display: inline-block; font-size: 13px; color: var(--good); margin-bottom: 20px; }
-  .grid { display: grid; grid-template-columns: 1.3fr 1fr; gap: 20px; }
-  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
-  .controls { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
-  button, label.btn { font: inherit; font-size: 15px; border-radius: 10px; padding: 10px 16px; cursor: pointer;
-                      border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
-  button.primary, label.btn { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-  button:disabled { opacity: .5; cursor: default; }
-  button:focus-visible, label.btn:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
-  input[type=file] { position: absolute; opacity: 0; width: 1px; height: 1px; }
-  .stage { position: relative; background: var(--bg); border-radius: 10px; min-height: 260px;
-           display: grid; place-items: center; overflow: hidden; }
-  .stage canvas { max-width: 100%; height: auto; display: block; }
+  body { margin: 0; min-height: 100dvh; background: var(--bg); color: var(--text);
+         font: 16px/1.55 var(--sans); -webkit-font-smoothing: antialiased; }
+  main { position: relative; z-index: 1; max-width: 1120px; margin: 0 auto; padding: 88px 24px 72px; }
+  h1, h2 { font-weight: 600; margin: 0; }
+  svg.icon { width: 16px; height: 16px; flex: none; }
+
+  /* Ambient light: one soft field that takes the colour of the detected emotion. */
+  .ambient { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+  .ambient span { position: absolute; width: 760px; height: 760px; right: -220px; top: -300px; border-radius: 50%;
+                  background-color: var(--c, #6B6B75); opacity: var(--glow-opacity); filter: blur(120px);
+                  transition: background-color 700ms ease; }
+
+  /* Hero */
+  .hero { max-width: 760px; }
+  .badge { display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 6px 13px 6px 11px;
+           font-size: 13px; color: var(--muted); border: 1px solid var(--line); border-radius: 9999px; background: var(--panel); }
+  .badge svg { width: 13px; height: 13px; }
+  h1 { font-size: clamp(40px, 6.2vw, 66px); line-height: 1.02; letter-spacing: -0.045em; margin: 22px 0 18px; }
+  .sub { font-size: 18px; color: var(--muted); max-width: 36rem; margin: 0; }
+
+  /* Demo window */
+  .app { display: grid; grid-template-columns: 1.45fr 1fr; margin-top: 52px; border: 1px solid var(--line);
+         border-radius: 16px; background: var(--panel); box-shadow: var(--edge), var(--shadow); overflow: hidden;
+         backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+  .pane { padding: 20px; }
+  .result { padding: 30px 28px; border-left: 1px solid var(--line); }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+
+  /* Buttons: pill shaped (cards are 16px, the stage and frames 12-14px) */
+  .btn { position: relative; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 17px;
+         font: 500 14.5px/1 var(--sans); color: var(--text); background: transparent; border: 1px solid var(--line-strong);
+         border-radius: 9999px; cursor: pointer; user-select: none; white-space: nowrap;
+         transition: transform 160ms var(--ease-out), background-color 150ms ease, opacity 150ms ease; }
+  .btn.primary { background: var(--btn-bg); color: var(--btn-fg); border-color: transparent; }
+  .btn:active:not(:disabled):not(:has(input:disabled)) { transform: scale(0.97); }
+  .btn:disabled, .btn:has(input:disabled) { opacity: .4; cursor: not-allowed; }
+  .btn:focus-visible, .btn:has(input:focus-visible) { outline: 2px solid var(--text); outline-offset: 3px; }
+  .btn input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+  @media (hover: hover) and (pointer: fine) {
+    .btn:hover:not(:disabled):not(:has(input:disabled)) { background: var(--track); }
+    .btn.primary:hover:not(:has(input:disabled)) { background: var(--btn-hover); }
+  }
+
+  /* Stage: where the photo or webcam frame appears */
+  .stage { position: relative; aspect-ratio: 4 / 3; border-radius: 12px; background: var(--stage);
+           border: 1px dashed var(--line-strong); overflow: hidden; display: grid; place-items: center;
+           transition: border-color 150ms ease; }
+  .stage.empty { cursor: pointer; }
+  .stage.drag { border-color: var(--text); }
+  .stage.has-media { border-style: solid; border-color: var(--line); cursor: default; }
+  .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   .stage video { display: none; }
-  .placeholder { color: var(--muted); text-align: center; padding: 24px; }
-  .status { font-size: 14px; color: var(--muted); margin-top: 10px; min-height: 1.5em; }
-  .result-top { font-size: 30px; font-weight: 650; text-transform: capitalize; margin: 2px 0 2px; }
-  .result-sub { color: var(--muted); font-size: 14px; margin-bottom: 14px; }
-  .bars { display: grid; gap: 8px; }
-  .bar { display: grid; grid-template-columns: 74px 1fr 52px; align-items: center; gap: 10px; font-size: 14px; }
-  .bar .track { height: 10px; background: var(--bar); border-radius: 99px; overflow: hidden; }
-  .bar .fill { height: 100%; width: 0; background: var(--accent); border-radius: 99px; transition: width .25s ease; }
-  .bar span:last-child { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
-  table { width: 100%; border-collapse: collapse; font-size: 15px; }
-  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line); }
-  td.num { text-align: right; font-variant-numeric: tabular-nums; }
-  tr.best td { font-weight: 650; }
-  ul.facts { padding-left: 20px; margin: 0; } ul.facts li { margin: 4px 0; }
-  a { color: var(--accent); }
-  @media (prefers-reduced-motion: reduce) { .bar .fill { transition: none; } }
+  .placeholder { text-align: center; padding: 24px; color: var(--muted); pointer-events: none; }
+  .placeholder svg { width: 44px; height: 44px; color: var(--faint); }
+  .placeholder p { margin: 0; }
+  .ph-title { margin-top: 12px !important; font-size: 17px; font-weight: 500; color: var(--text); letter-spacing: -0.01em; }
+  .ph-sub { margin-top: 4px !important; font-size: 14px; }
+  .meta-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 14px; }
+  .status, .timing { font-family: var(--mono); font-size: 12.5px; color: var(--muted); }
+  .status { display: inline-flex; align-items: center; gap: 8px; min-height: 1.6em; }
+  .status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--faint); }
+  .status[data-state="loading"]::before { animation: pulse 1.2s ease-in-out infinite; }
+  .status[data-state="ready"]::before { background: #3FB37F; }
+  .status[data-state="live"]::before { background: #E5534B; animation: pulse 1.6s ease-in-out infinite; }
+  .status[data-state="error"]::before { background: #E5534B; }
+  .timing { font-variant-numeric: tabular-nums; }
+
+  /* Result */
+  .orb { width: 12px; height: 12px; border-radius: 50%; flex: none; background: var(--c, var(--faint));
+         box-shadow: 0 0 0 5px color-mix(in srgb, var(--c, var(--faint)) 22%, transparent);
+         transition: background-color 200ms ease, box-shadow 200ms ease; }
+  .top-row { display: flex; align-items: center; gap: 16px; }
+  .top { font-size: clamp(38px, 4.4vw, 54px); line-height: 1.05; letter-spacing: -0.045em; font-weight: 600;
+         text-transform: capitalize; }
+  .top.idle { font-size: 30px; letter-spacing: -0.03em; color: var(--faint); text-transform: none; }
+  .conf { margin-top: 10px; font-family: var(--mono); font-size: 13px; color: var(--muted); }
+  .faces { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 18px; }
+  .faces:empty { display: none; }
+  .face { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; font: 13px/1 var(--sans);
+          color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 9999px;
+          cursor: pointer; text-transform: capitalize; transition: transform 160ms var(--ease-out), border-color 150ms ease; }
+  .face:active { transform: scale(0.97); }
+  .face[aria-pressed="true"] { border-color: var(--text); }
+  .face:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
+  .bars { display: grid; gap: 15px; margin-top: 30px; }
+  .bar { display: grid; grid-template-columns: 76px 1fr 52px; gap: 14px; align-items: center; font-size: 14px;
+         color: var(--muted); text-transform: capitalize; transition: color 150ms ease; }
+  .bar.lead-row { color: var(--text); font-weight: 500; }
+  .track { height: 4px; border-radius: 9999px; background: var(--track); overflow: hidden; }
+  .fill { height: 100%; background: var(--c); transform-origin: left; transform: scaleX(0);
+          transition: transform 260ms var(--ease-out); }
+  .pct { text-align: right; font-family: var(--mono); font-size: 12.5px; font-weight: 400; font-variant-numeric: tabular-nums; }
+
+  /* What the model sees */
+  .sees { margin-top: 104px; }
+  h2 { font-size: clamp(28px, 3.4vw, 38px); line-height: 1.1; letter-spacing: -0.04em; }
+  .sees .sub { font-size: 16px; margin-top: 10px; }
+  .flow { display: flex; align-items: flex-start; gap: 18px; margin-top: 32px; }
+  .flow figure { margin: 0; }
+  .frame { width: 184px; aspect-ratio: 1; border-radius: 14px; overflow: hidden; background: var(--stage);
+           border: 1px dashed var(--line-strong); transition: border-color 200ms ease; }
+  .sees.ready .frame { border-style: solid; border-color: var(--line); }
+  .frame canvas { display: block; width: 100%; height: 100%; opacity: 0; transition: opacity 200ms ease; }
+  .sees.ready .frame canvas { opacity: 1; }
+  canvas.pixel { image-rendering: pixelated; }
+  .out { display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 0 22px; }
+  #seeEmotion { display: flex; align-items: center; gap: 12px; font-size: 26px; font-weight: 600;
+                letter-spacing: -0.035em; text-transform: capitalize; opacity: 0; transition: opacity 200ms ease; }
+  #seePct { font-family: var(--mono); font-size: 13px; color: var(--muted); opacity: 0; transition: opacity 200ms ease; }
+  .sees.ready #seeEmotion, .sees.ready #seePct { opacity: 1; }
+  figcaption { margin-top: 12px; font-size: 13.5px; color: var(--muted); }
+  .arrow { width: 18px; height: 18px; margin-top: 83px; color: var(--faint); flex: none; }
+  .stack { margin: 96px 0 0; font-size: 13.5px; color: var(--muted); }
+
+  @media (max-width: 860px) {
+    main { padding: 56px 16px 56px; }
+    .pane { padding: 16px; }
+    .app { grid-template-columns: 1fr; }
+    .result { border-left: 0; border-top: 1px solid var(--line); }
+    .flow { flex-direction: column; align-items: flex-start; }
+    .arrow { margin: 0 0 0 83px; transform: rotate(90deg); }
+  }
+
+  /* First visit: content rises in, staggered */
+  .rise { animation: rise 700ms var(--ease-out) both; animation-delay: calc(var(--i, 0) * 70ms); }
+  @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+  @keyframes pulse { 50% { opacity: .3; } }
+  @keyframes fade { from { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    .rise { animation: fade 300ms ease both; }
+    .status::before { animation: none !important; }
+    .fill { transition: none; }
+    .btn, .face { transition-property: background-color, opacity, border-color; }
+  }
+  @media (prefers-reduced-transparency: reduce) { .app { backdrop-filter: none; -webkit-backdrop-filter: none; } }
 </style>
 </head>
 <body>
+<div class="ambient" aria-hidden="true"><span id="glow"></span></div>
 <main>
-  <h1>Facial Emotion Recognition</h1>
-  <p class="lede">A convolutional neural network trained on FER+ that recognises seven emotions:
-    angry, disgust, fear, happy, neutral, sad and surprise.</p>
-  <span class="tag">Runs entirely in your browser. Your photo and camera never leave your device.</span>
+  <header class="hero">
+    <p class="badge rise" style="--i:0">
+      <svg class="icon" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M208,76H180V56A52,52,0,0,0,76,56V76H48A20,20,0,0,0,28,96V208a20,20,0,0,0,20,20H208a20,20,0,0,0,20-20V96A20,20,0,0,0,208,76ZM100,56a28,28,0,0,1,56,0V76H100ZM204,204H52V100H204Z"/></svg>
+      Private: everything runs in your browser
+    </p>
+    <h1 class="rise" style="--i:1">Facial emotion recognition, live in your browser.</h1>
+    <p class="sub rise" style="--i:2">Upload a photo or turn on your webcam. A neural network finds each face and reads seven emotions in real time.</p>
+  </header>
 
-  <div class="grid">
-    <section class="panel" aria-label="Input">
-      <div class="controls">
-        <label class="btn">Upload a photo<input id="file" type="file" accept="image/*"></label>
-        <button id="cam">Start webcam</button>
+  <section class="app rise" style="--i:3" aria-label="Demo">
+    <div class="pane">
+      <div class="actions">
+        <label class="btn primary">
+          <svg class="icon" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M228,144v64a12,12,0,0,1-12,12H40a12,12,0,0,1-12-12V144a12,12,0,0,1,24,0v52H204V144a12,12,0,0,1,24,0ZM96.49,80.49,116,61v83a12,12,0,0,0,24,0V61l19.51,19.52a12,12,0,1,0,17-17l-40-40a12,12,0,0,0-17,0l-40,40a12,12,0,1,0,17,17Z"/></svg>
+          Upload photo<input id="file" type="file" accept="image/*" disabled>
+        </label>
+        <button id="cam" class="btn" type="button" disabled>
+          <svg class="icon" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M249.45,69.31a12,12,0,0,0-12.51,1L212,88.43V72a20,20,0,0,0-20-20H32A20,20,0,0,0,12,72V184a20,20,0,0,0,20,20H192a20,20,0,0,0,20-20V167.57l24.94,18.14A12,12,0,0,0,256,176V80A12,12,0,0,0,249.45,69.31ZM188,180H36V76H188Zm44-27.57-20-14.54V118.11l20-14.54Z"/></svg>
+          <span id="camLabel">Use webcam</span>
+        </button>
       </div>
-      <div class="stage">
-        <canvas id="view" width="640" height="480" hidden></canvas>
+      <div id="stage" class="stage empty">
+        <canvas id="view" hidden></canvas>
         <video id="video" playsinline muted></video>
-        <div id="placeholder" class="placeholder">Upload a photo of a face, or start your webcam.</div>
+        <div id="placeholder" class="placeholder">
+          <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M173.19,155c-9.92,17.16-26.39,27-45.19,27s-35.27-9.84-45.19-27a6,6,0,0,1,10.38-6c7.840,13.54,20.2,21,34.81,21s27-7.46,34.81-21a6,6,0,1,1,10.38,6ZM230,128A102,102,0,1,1,128,26,102.12,102.12,0,0,1,230,128Zm-12,0a90,90,0,1,0-90,90A90.1,90.1,0,0,0,218,128ZM92,118a10,10,0,1,0-10-10A10,10,0,0,0,92,118Zm72-20a10,10,0,1,0,10,10A10,10,0,0,0,164,98Z"/></svg>
+          <p class="ph-title">Drop a photo here</p>
+          <p class="ph-sub">Or paste one, click to browse, or use your webcam.</p>
+        </div>
       </div>
-      <div id="status" class="status" role="status" aria-live="polite">Loading model…</div>
-    </section>
+      <div class="meta-row">
+        <div id="status" class="status" data-state="loading" role="status" aria-live="polite">Loading model…</div>
+        <div id="timing" class="timing"></div>
+      </div>
+    </div>
 
-    <section class="panel" aria-label="Prediction">
-      <div class="result-sub">Prediction</div>
-      <div id="top" class="result-top">—</div>
-      <div id="conf" class="result-sub">&nbsp;</div>
+    <div id="result" class="result" aria-label="Prediction">
+      <div class="top-row"><span class="orb"></span><div id="top" class="top idle">No face yet</div></div>
+      <div id="conf" class="conf">Upload a photo or start the webcam</div>
+      <div id="faces" class="faces" aria-label="Faces found"></div>
       <div id="bars" class="bars"></div>
-    </section>
-  </div>
+    </div>
+  </section>
 
-  <h2>How it works</h2>
-  <ul class="facts">
-    <li>A face detector finds each face; the face is cropped, converted to greyscale and resized to 48×48 pixels.</li>
-    <li>A 4-block CNN (TensorFlow/Keras, 7.2M parameters) outputs a probability for each emotion.</li>
-    <li>Trained on the FER-2013 images using Microsoft's FER+ labels, where 10 people labelled each image.</li>
-    <li>Here the model runs with ONNX Runtime Web; it gives the same predictions as the original Keras model on all 7,134 test images.</li>
-  </ul>
+  <section id="sees" class="sees">
+    <h2>What the model sees</h2>
+    <p class="sub">The exact input the network gets for the selected face.</p>
+    <div class="flow">
+      <figure><div class="frame"><canvas id="seeFace" width="192" height="192"></canvas></div><figcaption>Detected face</figcaption></figure>
+      <svg class="arrow" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M224.49,136.49l-72,72a12,12,0,0,1-17-17L187,140H40a12,12,0,0,1,0-24H187L135.51,64.48a12,12,0,0,1,17-17l72,72A12,12,0,0,1,224.49,136.49Z"/></svg>
+      <figure><div class="frame"><canvas id="seeInput" class="pixel" width="48" height="48"></canvas></div><figcaption>48 × 48 greyscale input</figcaption></figure>
+      <svg class="arrow" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M224.49,136.49l-72,72a12,12,0,0,1-17-17L187,140H40a12,12,0,0,1,0-24H187L135.51,64.48a12,12,0,0,1,17-17l72,72A12,12,0,0,1,224.49,136.49Z"/></svg>
+      <figure><div id="seeOut" class="frame out"><div id="seeEmotion"><span class="orb"></span><span id="seeLabel"></span></div><div id="seePct"></div></div><figcaption>CNN prediction</figcaption></figure>
+    </div>
+  </section>
 
-  <h2>Model comparison</h2>
-  <div class="panel">
-    <table>
-      <thead><tr><th>Model</th><th>Labels</th><th class="num">Test accuracy</th></tr></thead>
-      <tbody>
-        <tr><td>4-block CNN</td><td>FER-2013</td><td class="num">68.14%</td></tr>
-        <tr><td>MobileNetV2 (transfer learning)</td><td>FER-2013</td><td class="num">39.62%</td></tr>
-        <tr><td>ResNet-style CNN</td><td>FER-2013</td><td class="num">23.95%</td></tr>
-        <tr class="best"><td>4-block CNN (this demo)</td><td>FER+</td><td class="num">76.63%</td></tr>
-      </tbody>
-    </table>
-  </div>
-  <p class="lede" style="margin-top:12px">Bigger pretrained networks did worse on tiny 48×48 greyscale faces; cleaner labels helped more than a bigger model.
-    The FER+ result is measured on the FER+ test labels, which are themselves cleaner, so the two label sets are not a perfectly like-for-like comparison.</p>
-
+  <p class="stack">Built with TensorFlow, ONNX Runtime Web and MediaPipe. Trained on FER+, where 10 people labelled each image.</p>
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.17.3/dist/ort.min.js"></script>
@@ -113,42 +243,84 @@
 import { FaceDetector, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 
 const EMOTIONS = ["angry", "disgust", "fear", "happy", "neutral", "sad", "surprise"];
+const COLORS = { angry: "#E5534B", disgust: "#3FB37F", fear: "#8B6FE0", happy: "#E0A526",
+                 neutral: "#8E8E96", sad: "#3B8FE0", surprise: "#EA7A3B" };   // mid-tones: work on dark and light
 const $ = (id) => document.getElementById(id);
-const view = $("view"), ctx = view.getContext("2d"), video = $("video");
+const view = $("view"), ctx = view.getContext("2d"), video = $("video"), stage = $("stage");
 const face48 = Object.assign(document.createElement("canvas"), { width: 48, height: 48 });
 const f48 = face48.getContext("2d", { willReadFrequently: true });
+const seeFace = $("seeFace").getContext("2d"), seeInput = $("seeInput").getContext("2d");
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const argmax = (p) => p.indexOf(Math.max(...p));
+const pct = (v) => `${(v * 100).toFixed(1)}%`;
 
-// Bars
+function setStatus(state, text) { $("status").dataset.state = state; $("status").textContent = text; }
+
 const barEls = EMOTIONS.map((e) => {
-  const row = document.createElement("div");
-  row.className = "bar";
-  row.innerHTML = `<span>${e}</span><div class="track"><div class="fill"></div></div><span>0%</span>`;
+  const row = Object.assign(document.createElement("div"), { className: "bar" });
+  row.style.setProperty("--c", COLORS[e]);
+  row.innerHTML = `<span>${e}</span><div class="track"><div class="fill"></div></div><span class="pct">0.0%</span>`;
   $("bars").append(row);
-  return { fill: row.querySelector(".fill"), pct: row.querySelector("span:last-child") };
+  return { row, fill: row.querySelector(".fill"), pct: row.querySelector(".pct") };
 });
 
-function showScores(p) {
-  if (!p) { $("top").textContent = "—"; $("conf").innerHTML = "&nbsp;"; barEls.forEach(b => { b.fill.style.width = "0"; b.pct.textContent = "0%"; }); return; }
-  const best = p.indexOf(Math.max(...p));
-  $("top").textContent = EMOTIONS[best];
-  $("conf").textContent = `${(p[best] * 100).toFixed(1)}% confidence`;
-  p.forEach((v, i) => { barEls[i].fill.style.width = `${v * 100}%`; barEls[i].pct.textContent = `${(v * 100).toFixed(1)}%`; });
+// Show one face's scores. Live video is smoothed so the bars don't jitter frame to frame.
+let shown = null, shownTop = null;
+function showScores(p, smooth = false) {
+  if (p && smooth && shown) p = p.map((v, i) => 0.6 * shown[i] + 0.4 * v);
+  shown = p;
+  const best = p ? argmax(p) : -1, e = EMOTIONS[best];
+  if (e !== shownTop) {
+    shownTop = e;
+    const top = $("top");
+    top.textContent = e ?? "No face yet";
+    top.classList.toggle("idle", !e);
+    $("seeLabel").textContent = e ?? "";
+    for (const el of [$("result"), $("glow"), $("seeOut")]) {
+      if (e) el.style.setProperty("--c", COLORS[e]); else el.style.removeProperty("--c");
+    }
+    if (e) top.animate(reduceMotion.matches
+      ? [{ opacity: 0 }, { opacity: 1 }]
+      : [{ opacity: 0, filter: "blur(4px)", transform: "translateY(6px)" }, { opacity: 1, filter: "blur(0)", transform: "none" }],
+      { duration: 240, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+  }
+  $("conf").textContent = p ? `${pct(p[best])} confidence` : "Upload a photo or start the webcam";
+  $("seePct").textContent = p ? `${pct(p[best])} confidence` : "";
+  barEls.forEach((b, i) => {
+    const v = p ? p[i] : 0;
+    b.fill.style.transform = `scaleX(${v})`;
+    b.pct.textContent = pct(v);
+    b.row.classList.toggle("lead-row", i === best);
+  });
 }
 
-// Models
+// Models. The CNN is ~29 MB, so its download shows progress.
 ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.17.3/dist/";
 ort.env.wasm.numThreads = 1;
 let session, detector;
+async function fetchModel(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`model download failed (${res.status})`);
+  const total = +res.headers.get("content-length") || 0;
+  const reader = res.body.getReader(), chunks = [];
+  for (let got = 0; ;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value); got += value.length;
+    setStatus("loading", total ? `Loading model… ${Math.min(99, Math.round(got / total * 100))}%`
+                               : `Loading model… ${Math.round(got / 1e6)} MB`);
+  }
+  return new Uint8Array(await new Blob(chunks).arrayBuffer());
+}
 async function load() {
   const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
   [session, detector] = await Promise.all([
-    ort.InferenceSession.create("model.onnx"),
+    fetchModel("model.onnx").then((bytes) => ort.InferenceSession.create(bytes)),
     FaceDetector.createFromOptions(vision, {
       baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite" },
       runningMode: "IMAGE", minDetectionConfidence: 0.5,
     }),
   ]);
-  $("status").textContent = "Ready.";
 }
 
 // Same preprocessing as the Python API: greyscale (PIL "L" weights), resize to 48x48, divide by 255.
@@ -168,22 +340,25 @@ function squareBox(b, W, H) {
   return { x: Math.max(0, Math.min(W - s, cx - s / 2)), y: Math.max(0, Math.min(H - s, cy - s / 2)), s };
 }
 
-function drawBox(box, label) {
-  const lw = Math.max(2, view.width / 250);
-  ctx.lineWidth = lw; ctx.strokeStyle = "#2f5bea"; ctx.strokeRect(box.x, box.y, box.s, box.s);
-  ctx.font = `600 ${Math.max(14, view.width / 32)}px system-ui, sans-serif`;
-  const tw = ctx.measureText(label).width + 12, th = Math.max(14, view.width / 32) + 10;
-  const ty = box.y > th ? box.y - th : box.y;
-  ctx.fillStyle = "#2f5bea"; ctx.fillRect(box.x - lw / 2, ty, tw, th);
-  ctx.fillStyle = "#fff"; ctx.fillText(label, box.x + 6, ty + th - 8);
+function roundRect(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); }
+function drawBox(box, label, color, emphasis) {
+  const W = view.width, lw = Math.max(2, W / 260) * (emphasis ? 1.6 : 1), r = Math.max(4, box.s / 24);
+  const fs = Math.max(13, W / 34), pad = fs * 0.5, th = fs + pad * 1.6;
+  ctx.lineWidth = lw; ctx.strokeStyle = color;
+  roundRect(box.x, box.y, box.s, box.s, r); ctx.stroke();
+  ctx.font = `600 ${fs}px Geist, system-ui, sans-serif`;
+  const tw = ctx.measureText(label).width + pad * 2;
+  const ty = box.y > th + lw * 2 ? box.y - th - lw * 2 : box.y + lw;
+  ctx.fillStyle = color; roundRect(box.x, ty, tw, th, th / 2); ctx.fill();
+  ctx.fillStyle = "#0B0B0C"; ctx.textBaseline = "middle"; ctx.fillText(label, box.x + pad, ty + th / 2 + 1);
 }
 
-// The detector is built for close-up faces. For photos, if the full frame finds nothing,
-// search a 3x3 grid of overlapping half-size windows so small faces (full-body shots) are found too.
+// The detector is built for close-up faces. For photos, also search a 3x3 grid of overlapping
+// half-size windows, so small faces (group and full-body shots) are found too.
 const tile = document.createElement("canvas"), tctx = tile.getContext("2d");
 function findFaces(source, W, H, searchTiles) {
   let boxes = detector.detect(source).detections.map(d => ({ ...d.boundingBox, score: d.categories[0].score }));
-  if (boxes.length || !searchTiles) return boxes;
+  if (!searchTiles) return boxes;
   const tw = W / 2, th = H / 2;
   for (const fy of [0, 0.25, 0.5]) for (const fx of [0, 0.25, 0.5]) {
     const x0 = fx * W, y0 = fy * H, scale = Math.min(1, 640 / Math.max(tw, th));
@@ -195,56 +370,123 @@ function findFaces(source, W, H, searchTiles) {
                    width: b.width / scale, height: b.height / scale, score: d.categories[0].score });
     }
   }
-  // Overlapping windows find the same face more than once: keep the highest-scoring box of each cluster.
-  const iou = (a, b) => {
+  // Overlapping windows find the same face more than once, and a window can catch part of a big face.
+  // Keep the highest-scoring box of each cluster; drop boxes mostly inside a kept one.
+  const overlap = (a, b) => {
     const ix = Math.max(0, Math.min(a.originX + a.width, b.originX + b.width) - Math.max(a.originX, b.originX));
     const iy = Math.max(0, Math.min(a.originY + a.height, b.originY + b.height) - Math.max(a.originY, b.originY));
-    return ix * iy / (a.width * a.height + b.width * b.height - ix * iy);
+    return ix * iy / Math.min(a.width * a.height, b.width * b.height);
   };
-  return boxes.sort((a, b) => b.score - a.score).filter((b, i, all) => all.slice(0, i).every(k => iou(k, b) < 0.3));
+  const kept = [];
+  for (const b of boxes.sort((a, b) => b.score - a.score)) if (kept.every(k => overlap(k, b) < 0.4)) kept.push(b);
+  return kept.sort((a, b) => b.width * b.height - a.width * a.height);   // largest face first
 }
 
-// Classify every face in a frame (at most 4); fall back to the whole image if it is already a face crop.
+// Classify every face in a frame (at most 4). A small photo with no detected face is probably
+// already a face crop (like the 48x48 training images), so read the whole image; a big one gets no guess.
 async function analyse(source, W, H, isPhoto) {
   const faces = findFaces(source, W, H, isPhoto).slice(0, 4);
-  const allowWholeImage = isPhoto;
   const results = [];
   for (const b of faces) {
     const box = squareBox(b, W, H);
     results.push({ box, p: await classify(source, box.x, box.y, box.s, box.s) });
   }
-  if (!results.length && allowWholeImage) {
+  if (!results.length && isPhoto && Math.max(W, H) <= 200) {
     const s = Math.min(W, H);
     results.push({ box: { x: (W - s) / 2, y: (H - s) / 2, s }, p: await classify(source, (W - s) / 2, (H - s) / 2, s, s), whole: true });
   }
   return results;
 }
 
-function render(source, W, H, results) {
-  view.width = W; view.height = H; view.hidden = false; $("placeholder").hidden = true;
-  ctx.drawImage(source, 0, 0, W, H);
-  for (const r of results) if (!r.whole) {
-    const best = r.p.indexOf(Math.max(...r.p));
-    drawBox(r.box, `${EMOTIONS[best]} ${(r.p[best] * 100).toFixed(0)}%`);
-  }
-  showScores(results[0]?.p);
+// Face picker: with several faces, choose whose scores are shown.
+let results = [], selected = 0, facesKey = "";
+function renderFaces() {
+  const faces = results.filter(r => !r.whole);
+  const key = faces.length > 1 ? faces.map(r => argmax(r.p)).join() + "/" + selected : "";
+  if (key === facesKey) return;   // live video: only rebuild when something visible changed
+  facesKey = key;
+  $("faces").innerHTML = !key ? "" : faces.map((r, i) => {
+    const e = EMOTIONS[argmax(r.p)];
+    return `<button class="face" type="button" data-i="${i}" aria-pressed="${i === selected}">` +
+           `<span class="dot" style="--c:${COLORS[e]}"></span>Face ${i + 1} \u00b7 ${e}</button>`;
+  }).join("");
+}
+$("faces").addEventListener("click", (ev) => {
+  const b = ev.target.closest(".face");
+  if (!b) return;
+  selected = +b.dataset.i;
+  shown = null;
+  draw();
+});
+
+// "What the model sees": the selected face, and the exact 48x48 greyscale input the CNN gets.
+function preview() {
+  const r = results[selected];
+  $("sees").classList.toggle("ready", !!r);
+  if (!r) return;
+  const { source, mirror } = frame, { x, y, s } = r.box;
+  seeFace.drawImage(source, x, y, s, s, 0, 0, 192, 192);
+  f48.drawImage(source, x, y, s, s, 0, 0, 48, 48);
+  const img = f48.getImageData(0, 0, 48, 48), d = img.data;
+  for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+  seeInput.putImageData(img, 0, 0);
+  for (const c of [$("seeFace"), $("seeInput")]) c.style.transform = mirror ? "scaleX(-1)" : "";
 }
 
-// Upload
-$("file").addEventListener("change", async (ev) => {
-  const file = ev.target.files[0];
+// Draw the latest frame with its boxes. The webcam is mirrored, like a selfie view.
+let frame = null;
+function draw(smooth = false) {
+  const { source, W, H, mirror } = frame;
+  view.width = W; view.height = H; view.hidden = false;
+  $("placeholder").hidden = true; stage.classList.remove("empty"); stage.classList.add("has-media");
+  ctx.save();
+  if (mirror) { ctx.translate(W, 0); ctx.scale(-1, 1); }
+  ctx.drawImage(source, 0, 0, W, H);
+  ctx.restore();
+  const multi = results.filter(r => !r.whole).length > 1;
+  results.forEach((r, i) => {
+    if (r.whole) return;
+    const best = argmax(r.p), e = EMOTIONS[best];
+    const box = mirror ? { ...r.box, x: W - r.box.x - r.box.s } : r.box;
+    drawBox(box, `${multi ? `${i + 1} \u00b7 ` : ""}${e} ${Math.round(r.p[best] * 100)}%`, COLORS[e], multi && i === selected);
+  });
+  renderFaces();
+  showScores(results[selected]?.p, smooth);
+  preview();
+}
+function show(res, f, smooth) {
+  results = res; frame = f;
+  if (selected >= res.length) selected = 0;
+  draw(smooth);
+}
+
+// Photos: upload, drop or paste
+async function handleFile(file) {
   if (!file || !session) return;
+  if (!file.type.startsWith("image/")) { setStatus("error", "That file isn't an image"); return; }
   stopCam();
   const img = new Image();
   img.src = URL.createObjectURL(file);
-  await img.decode();
-  const results = await analyse(img, img.naturalWidth, img.naturalHeight, true);
-  render(img, img.naturalWidth, img.naturalHeight, results);
-  const faces = results.filter(r => !r.whole).length;
-  $("status").textContent = faces ? `${faces} face${faces > 1 ? "s" : ""} found.`
-    : "No face found, so the whole image was used. Best for a close-up of one face.";
+  try { await img.decode(); } catch { setStatus("error", "That image could not be opened"); return; }
+  const t0 = performance.now();
+  const res = await analyse(img, img.naturalWidth, img.naturalHeight, true);
+  $("timing").textContent = `${Math.round(performance.now() - t0)} ms`;
+  shown = null; selected = 0;
+  show(res, { source: img, W: img.naturalWidth, H: img.naturalHeight, mirror: false });
+  const n = res.filter(r => !r.whole).length;
+  setStatus(res.length ? "ready" : "error",
+            n ? `${n} face${n > 1 ? "s" : ""} found`
+              : res.length ? "Read as a face crop" : "No face found. Try a clear, front-facing photo");
   URL.revokeObjectURL(img.src);
-  ev.target.value = "";
+}
+$("file").addEventListener("change", (ev) => { handleFile(ev.target.files[0]); ev.target.value = ""; });
+stage.addEventListener("click", () => { if (stage.classList.contains("empty") && session) $("file").click(); });
+["dragenter", "dragover"].forEach(t => stage.addEventListener(t, (e) => { e.preventDefault(); stage.classList.add("drag"); }));
+["dragleave", "drop"].forEach(t => stage.addEventListener(t, () => stage.classList.remove("drag")));
+stage.addEventListener("drop", (e) => { e.preventDefault(); handleFile(e.dataTransfer.files[0]); });
+addEventListener("paste", (e) => {
+  const img = [...(e.clipboardData?.files ?? [])].find(f => f.type.startsWith("image/"));
+  if (img) handleFile(img);
 });
 
 // Webcam
@@ -253,10 +495,13 @@ async function loop(t) {
   if (!stream) return;
   if (!busy && t - last > 100 && video.readyState >= 2) {     // ~10 predictions a second
     busy = true; last = t;
-    const W = video.videoWidth, H = video.videoHeight;
-    const results = await analyse(video, W, H, false);
-    render(video, W, H, results);
-    $("status").textContent = results.length ? "Live." : "Live. No face in view.";
+    const W = video.videoWidth, H = video.videoHeight, t0 = performance.now();
+    const res = await analyse(video, W, H, false);
+    if (stream) {
+      $("timing").textContent = `${Math.round(performance.now() - t0)} ms`;
+      show(res, { source: video, W, H, mirror: true }, true);
+      setStatus("live", res.length ? "Live" : "Live \u00b7 no face in view");
+    }
     busy = false;
   }
   requestAnimationFrame(loop);
@@ -264,24 +509,27 @@ async function loop(t) {
 function stopCam() {
   if (!stream) return;
   stream.getTracks().forEach(t => t.stop()); stream = null;
-  $("cam").textContent = "Start webcam";
+  $("camLabel").textContent = "Use webcam";
 }
 $("cam").addEventListener("click", async () => {
-  if (stream) { stopCam(); $("status").textContent = "Webcam stopped."; return; }
+  if (stream) { stopCam(); setStatus("ready", "Webcam stopped"); return; }
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: "user" } });
     video.srcObject = stream; await video.play();
-    $("cam").textContent = "Stop webcam";
+    $("camLabel").textContent = "Stop webcam";
+    shown = null; selected = 0;
+    setStatus("live", "Live");
     requestAnimationFrame(loop);
   } catch (e) {
     stream = null;
-    $("status").textContent = "Could not open the webcam. Check the browser's camera permission.";
+    setStatus("error", "Couldn't open the webcam. Check the camera permission");
   }
 });
 
-$("cam").disabled = true;
-load().then(() => { $("cam").disabled = false; })
-      .catch(e => { $("status").textContent = "Could not load the model: " + e.message; console.error(e); });
+load().then(() => {
+  $("cam").disabled = false; $("file").disabled = false;
+  setStatus("ready", "Ready");
+}).catch((e) => { setStatus("error", "Couldn't load the model: " + e.message); console.error(e); });
 
 window.__emotion = { classify, EMOTIONS };   // used by tests: compare browser scores with Python
 </script>
